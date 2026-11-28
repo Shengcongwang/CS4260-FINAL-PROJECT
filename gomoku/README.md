@@ -5,10 +5,10 @@ reusable Python game engine. Requires Python 3.9+ and NumPy.
 
 ## Run
 
-From PowerShell:
+In PowerShell, open the `gomoku` folder inside your `CS4260-FINAL-PROJECT`
+checkout, then run:
 
 ```powershell
-cd 'D:\Vandy\CS4260\final project\gomoku'
 py -3.9 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe play.py
@@ -42,48 +42,59 @@ restriction applies to the agent's search candidates.
 - `game.py`: NumPy board, move validation, turn tracking, win/draw checks, and rendering.
 - `play.py`: interactive board-size selection and human or agent turns.
 - `threats.py`: detection and blocking of the opponent's contiguous threats.
-- `alphabeta.py`: alpha-beta minimax with a ten-move horizon.
-- `rollouts.py`: sampled continuations for estimating loss rates.
+- `alphabeta.py`: iterative deepening with alpha-beta pruning and a five-second move budget.
+- `evaluation.py`: packed-bit scoring of contiguous stone runs.
+- `rollouts.py`: standalone helper for experiments with sampled continuations.
 - `tests/`: game-rule and terminal-input regression tests.
 
 ## How the alpha-beta agent plays
 
-The agent checks the opponent's horizontal, vertical, and diagonal lines in
-this priority order. An open end is an empty cell on the board.
+On an empty board, the agent plays the center. On later turns, it checks
+horizontal, vertical, and diagonal lines in this order:
 
-1. **Alive four.** First check nearby empty cells for any move that would give
-   the opponent five or more in a row. Block that cell, including when it fills
-   a gap in the line.
-2. **Open four.** Block one open end of four consecutive stones with at least
-   one open end.
-3. **Alive three.** Block one end of three consecutive stones with both ends open.
-4. **Double three.** Occupy a spot where the opponent could create two alive
-   threes, an alive three and an open four, or two open fours. Each qualifying
-   line must pass through the new stone.
+1. Take an immediate win, including a move that fills a gap to make five.
+2. Block an immediate opponent win, including a gap completion.
+3. Extend its own three with both ends open if the extension leaves four
+   consecutive stones with both ends still open.
+4. If the opponent could extend a three the same way, compare the two ends
+   as possible blocks using alpha-beta search. If several threes qualify,
+   compare the combined set of their blocking squares.
 
-An **open three** is three consecutive stones with exactly one open end. The
-alive-three and double-three rules require both ends open for a run of three.
+A three only triggers steps 3 and 4 when at least one of its empty ends has
+another empty cell beyond it. The edge of the board closes an end.
 
-If several cells would let the opponent win, the agent blocks the one closest
-to the center. At lower priorities it favors a spot that addresses more
-threats, then one closer to the center. An open four with two open ends still
-has a winning continuation at the other end after one block.
+For step 4 or ordinary play, the agent searches one move ahead, then two, then
+three, until its five-second move budget expires or it resolves the position.
+Outside step 4 it considers every empty cell within two squares of a stone,
+including diagonals. Immediate wins and blocks go first, followed by moves
+near promising lines. Alpha-beta pruning can skip replies that cannot change
+the result. On timeout the agent uses the best move from the last completed
+depth, or its first ranked move if no depth completed.
 
-On an empty board the agent plays the center. If there is no block to make, it
-takes an immediate win when available. Otherwise, alpha-beta search looks ahead
-at most ten individual moves, including the agent's candidate move. It checks
-every candidate within two squares of a stone, including diagonals. To keep the
-search manageable, it examines up to three promising replies at each deeper
-turn. With ten or fewer empty cells it examines every reply that alpha-beta
-cannot prune, and the game will end within the horizon.
+In ordinary search, if rotating or reflecting the entire board leaves it
+identical, the agent searches one representative per group of equivalent first
+moves. During a turn, it also caches the scores and search bounds of boards it
+has already visited. Different move orders can reach the same board. An entry
+at the current depth can save a repeated search, while a best move from a
+shallower entry can improve the move order for the next search.
 
-For longer positions, the agent samples 16 continuations per candidate. Both
-players take immediate wins or blocks when available and otherwise choose a
-nearby move at random. An opponent win within ten moves counts as a loss. Draws
-and positions that are still open at ten moves count in the denominator but
-not as losses. Among moves with the same minimax outcome, the agent prefers
-the lower sampled loss rate. The terminal displays the estimate for a selected
-move that scored as a draw or remained unresolved in the search.
+At the end of each search line that reaches the current depth, the agent scores
+unfinished boards by counting each maximal contiguous run in all four directions.
+It adds the points for its own runs and subtracts the opponent's.
+A board edge or an opposing stone closes an end. A terminal win or loss
+outweighs any pattern score, and a completed draw scores zero.
+
+| Consecutive stones | Both ends open | One end open | Both ends closed |
+| --- | ---: | ---: | ---: |
+| Four | 1,000 | 100 | 0 |
+| Three | 100 | 10 | 0 |
+| Two | 10 | 0 | 0 |
+
+After each decision, `agent.last_depth` gives the deepest completed iteration,
+`agent.last_nodes` counts search visits including work before a timeout, and
+`agent.last_cache_hits` counts visits that found cached scores or bounds at the
+requested depth. These values are zero for direct opening, win, and block
+decisions.
 
 ## Call the agent from Python
 

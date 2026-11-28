@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterator
 from functools import lru_cache
 
@@ -13,23 +12,38 @@ from game import DIRECTIONS, EMPTY, Gomoku
 
 Move = tuple[int, int]
 Run = tuple[int, tuple[Move, ...]]
-FORCING_RUNS = ("open four", "alive three")
 WINDOW_WEIGHTS = np.array((0, 1, 24, 600, 20_000, 0))
+# Each cell belongs to at most five windows in each direction. One tactical
+# priority level must outweigh all the window scores for any single move.
+TACTICAL_BONUS = 5 * len(DIRECTIONS) * int(WINDOW_WEIGHTS.max()) + 1
+
+
+@lru_cache(maxsize=None)
+def _move_layout(size: int) -> tuple[np.ndarray, tuple[Move, ...], np.ndarray]:
+    """Cache center-first coordinates and each cell's two-square neighborhood."""
+    center = size // 2
+    rows, cols = np.divmod(np.arange(size * size), size)
+    order = np.argsort(abs(rows - center) + abs(cols - center), kind="stable")
+    coords = tuple((index % size + 1, index // size + 1) for index in order.tolist())
+    nearby_rows = abs(rows[:, None] - rows[order]) <= 2
+    nearby_cols = abs(cols[:, None] - cols[order]) <= 2
+    return order, coords, nearby_rows & nearby_cols
+
+
+def _nearby_indexes(flat_board: np.ndarray, order: np.ndarray, neighborhoods: np.ndarray) -> np.ndarray:
+    """Return center-first indexes of empty cells adjacent to any stone's neighborhood."""
+    occupied = np.flatnonzero(flat_board)
+    nearby = np.any(neighborhoods[occupied], axis=0)
+    return np.flatnonzero(nearby & (flat_board[order] == EMPTY))
 
 
 def nearby_moves(game: Gomoku) -> list[Move]:
     """Find legal moves within two squares of a stone, including diagonals."""
     if game.game_over:
         return []
-    rows, columns = np.nonzero(game.board)
-    nearby = np.zeros_like(game.board, dtype=bool)
-    for row, col in zip(rows.tolist(), columns.tolist()):
-        nearby[max(0, row - 2):row + 3, max(0, col - 2):col + 3] = True
-    rows, columns = np.nonzero(nearby & (game.board == EMPTY))
-    moves = [(col + 1, row + 1) for row, col in zip(rows.tolist(), columns.tolist())]
-    center = game.size // 2 + 1
-    moves.sort(key=lambda move: abs(move[0] - center) + abs(move[1] - center))
-    return moves
+    order, coords, neighborhoods = _move_layout(game.size)
+    indexes = _nearby_indexes(game.board.ravel(), order, neighborhoods)
+    return [coords[index] for index in indexes.tolist()]
 
 
 def _run_through(
@@ -91,37 +105,67 @@ def winning_moves(game: Gomoku, player: int, moves: list[Move] | None = None) ->
     return _winning_moves(game.board, player, moves)
 
 
-def search_moves(game: Gomoku, width: int | None) -> list[Move]:
-    """Order nearby moves by tactics and optionally keep only the strongest ones."""
-    moves = nearby_moves(game)
-    if width is None or not moves:
-        return moves
+def search_moves(game: Gomoku) -> list[Move]:
+    """Return all nearby moves, with wins and blocks ordered first."""
+    if game.game_over:
+        return []
+    flat_board = game.board.ravel()
+    order, coords, neighborhoods = _move_layout(game.size)
+    indexes = _nearby_indexes(flat_board, order, neighborhoods)
+    if len(indexes) < 2:
+        return [coords[index] for index in indexes.tolist()]
 
-    size = game.size
-    player = game.current_player
-    windows = _five_cell_windows(size)
-    cells = game.board.ravel()[windows]
-    sums = cells.sum(axis=1)
-    wins = _winning_cells(windows, cells, sums, player)
-    blocks = _winning_cells(windows, cells, sums, -player)
+    windows = _five_cell_windows(game.size)
+    cells = flat_board[windows]
+    sums = cells.sum(axis=1, dtype=np.int8)
 
     # A window with both colors cannot become a five. Among uncontested
     # windows, prioritize near-complete lines, including gapped ones.
     lengths = np.abs(sums)
-    weights = np.where(lengths == np.count_nonzero(cells, axis=1), WINDOW_WEIGHTS[lengths], 0)
-    scores = np.bincount(windows.ravel(), weights=np.repeat(weights, 5), minlength=size * size)
+    stones_in_window = (cells != EMPTY).sum(axis=1, dtype=np.int8)
+    weights = np.where(lengths == stones_in_window, WINDOW_WEIGHTS[lengths], 0)
+    scores = np.bincount(windows.ravel(), weights=np.repeat(weights, 5), minlength=flat_board.size)
 
-    def priority(move: Move) -> tuple[bool, bool, float]:
-        x, y = move
-        index = (y - 1) * size + x - 1
-        return index in wins, index in blocks, scores[index]
+    for player, bonus in ((game.current_player, 2 * TACTICAL_BONUS), (-game.current_player, TACTICAL_BONUS)):
+        matching = sums == 4 * player
+        targets = windows[matching][cells[matching] == EMPTY]
+        # Repeated targets from overlapping windows receive the bonus once.
+        scores[targets] += bonus
 
     # The stable sort keeps the center-first order among equal-scoring moves.
-    moves.sort(key=priority, reverse=True)
-    return moves[:width]
+    ranked = indexes[np.argsort(-scores[order[indexes]], kind="stable")]
+    return [coords[index] for index in ranked.tolist()]
 
 
-def _iter_runs(board: list[list[int]], player: int) -> Iterator[Run]:
+def symmetric_representatives(game: Gomoku, moves: list[Move]) -> list[Move]:
+    """Keep the first move in each rotation or reflection of this position."""
+    size = game.size
+    board = game.board.ravel()
+    layout = np.arange(board.size).reshape(game.board.shape)
+    symmetries = []
+    for reflected in (False, True):
+        base = np.fliplr(layout) if reflected else layout
+        for turns in range(4):
+            if not reflected and turns == 0:
+                continue
+            transform = np.rot90(base, turns).ravel()
+            if np.array_equal(board, board[transform]):
+                symmetries.append(transform)
+    if not symmetries:
+        return moves
+
+    representatives = []
+    seen = set()
+    for x, y in moves:
+        cell = (y - 1) * size + x - 1
+        if cell not in seen:
+            representatives.append((x, y))
+            seen.update(int(transform[cell]) for transform in symmetries)
+    return representatives
+
+
+def iter_runs(board: list[list[int]], player: int) -> Iterator[Run]:
+    """Yield each maximal contiguous run of two or more stones once per direction."""
     size = len(board)
     for y, row in enumerate(board):
         for x, cell in enumerate(row):
@@ -144,62 +188,23 @@ def _iter_runs(board: list[list[int]], player: int) -> Iterator[Run]:
                     yield _run_through(board, player, x, y, dx, dy)
 
 
-def _threat_name(run: Run) -> str | None:
-    length, open_ends = run
-    if length == 4 and open_ends:
-        return "open four"
-    if length == 3:
-        if len(open_ends) == 2:
-            return "alive three"
-        if len(open_ends) == 1:
-            return "open three"
-    return None
-
-
-def _best_block(blocks: Counter[Move], size: int) -> Move:
-    center = (size + 1) // 2
-
-    def priority(move: Move) -> tuple[int, int, int, int]:
-        x, y = move
-        distance_squared = (x - center) ** 2 + (y - center) ** 2
-        return -blocks[move], distance_squared, y, x
-
-    return min(blocks, key=priority)
-
-
-def choose_block(game: Gomoku) -> tuple[Move, str] | None:
-    """Choose a legal block for the opponent's highest priority threat."""
-    if game.game_over:
-        return None
-
-    board = game.board.tolist()
-    opponent = -game.current_player
-    moves = nearby_moves(game)
-    immediate_wins = _winning_moves(game.board, opponent, moves)
-    if immediate_wins:
-        return _best_block(Counter(immediate_wins), game.size), "alive four"
-
-    blocks: dict[str, Counter[Move]] = {threat: Counter() for threat in FORCING_RUNS}
-    for run in _iter_runs(board, opponent):
-        threat = _threat_name(run)
-        if threat is not None and threat in blocks:
-            blocks[threat].update(run[1])
-
-    for threat in FORCING_RUNS:
-        if blocks[threat]:
-            return _best_block(blocks[threat], game.size), threat
-
-    double_threes: Counter[Move] = Counter()
-    for x, y in moves:
-        # Each axis contributes at most one run through the new stone. Two
-        # open endpoints on a single four still count as only one threat.
-        threats_created = sum(
-            _threat_name(_run_through(board, opponent, x - 1, y - 1, dx, dy)) in FORCING_RUNS
-            for dx, dy in DIRECTIONS
-        )
-        if threats_created >= 2:
-            double_threes[(x, y)] = threats_created
-
-    if double_threes:
-        return _best_block(double_threes, game.size), "double three"
-    return None
+def iter_forcing_threes(
+    board: list[list[int]], player: int
+) -> Iterator[tuple[tuple[Move, Move], tuple[Move, ...]]]:
+    """Yield (both ends, extending moves) for threes that can make a two-ended four."""
+    size = len(board)
+    for length, ends in iter_runs(board, player):
+        if length != 3 or len(ends) != 2:
+            continue
+        before, after = ends
+        # The two empty ends are four steps apart along the run's direction.
+        dx = (after[0] - before[0]) // 4
+        dy = (after[1] - before[1]) // 4
+        extensions = []
+        for (x, y), sign in ((before, -1), (after, 1)):
+            outer_x = x + sign * dx
+            outer_y = y + sign * dy
+            if 1 <= outer_x <= size and 1 <= outer_y <= size and board[outer_y - 1][outer_x - 1] == EMPTY:
+                extensions.append((x, y))
+        if extensions:
+            yield (before, after), tuple(extensions)
