@@ -13,7 +13,7 @@ from agents.baselines import GreedyAgent, RandomAgent
 
 
 class AlphaBeta(Agent):
-    """The alpha-beta agent from alphabeta.py behind the common interface."""
+    """The alpha-beta agent from agents/alphabeta/search.py behind the common interface."""
 
     name = "alphabeta"
 
@@ -21,7 +21,7 @@ class AlphaBeta(Agent):
         self.agent = AlphaBetaAgent()
 
     def choose_move(self, game, time_limit=None):
-        # alphabeta.py reads its budget from a module constant, so set that
+        # search.py reads its budget from a module constant, so set that
         # before each move. Leave some room so we do not hit the hard limit.
         if time_limit is not None:
             search.MOVE_TIME_SECONDS = time_limit * 0.9
