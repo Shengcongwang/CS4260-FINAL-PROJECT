@@ -7,7 +7,7 @@ Examples:
 
 import argparse
 
-from agents import AGENTS, make_agent
+from agents.registry import AGENTS, make_agent
 from match import play_series, save_csv, score
 
 
