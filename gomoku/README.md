@@ -45,7 +45,11 @@ restriction applies to the agent's search candidates.
 - `alphabeta.py`: iterative deepening with alpha-beta pruning and a five-second move budget.
 - `evaluation.py`: packed-bit scoring of contiguous stone runs.
 - `rollouts.py`: standalone helper for experiments with sampled continuations.
-- `tests/`: game-rule and terminal-input regression tests.
+- `agents.py`: the interface every agent follows, plus the random and greedy baselines.
+- `openings.py`: fixed opening positions used in the experiments.
+- `match.py`: plays games between two agents, enforces the time limit, writes results to CSV.
+- `run_match.py`: command-line script for running a series of games.
+- `tests/`: game-rule, terminal-input, agent and match-runner tests.
 
 ## How the alpha-beta agent plays
 
@@ -128,6 +132,62 @@ Useful engine members:
 
 Use `play()` to make moves; directly editing `board` bypasses turn and result
 tracking. Future search algorithms may filter `legal_moves()` themselves.
+
+## Running experiments
+
+All agents go through the same runner so the comparison is fair. To play 20
+games of greedy vs random on an 11x11 board with 0.2 s per move:
+
+```
+python run_match.py greedy random --size 11 --games 20 --time 0.2 --out results/test.csv
+```
+
+Games are played in pairs: each opening from `openings.py` is played twice
+with the two agents swapping colors. A win is 1 point and a draw is 0.5. Each
+game is one row in the CSV (who played which color, winner, how the game
+ended, number of moves, time per move, the agent's own search stats, and the
+full move list).
+
+Time limit: the runner times every `choose_move` call. Going over the limit
+by more than 0.05 s loses the game (`reason = timeout`), and so does an
+illegal move. Moves that go over by less than that are counted in the
+`*_overtime` columns. Without `--time` there is no limit.
+
+### Adding an agent
+
+Subclass `Agent` in `agents.py` and add it to the `AGENTS` dict:
+
+```python
+import random
+
+from agents import Agent, Clock, candidate_moves
+
+class MyAgent(Agent):
+    name = "my-agent"
+
+    def start_game(self, seed):
+        self.rng = random.Random(seed)      # reset anything left from the last game
+
+    def choose_move(self, game, time_limit=None):
+        clock = Clock(time_limit)
+        moves = candidate_moves(game)       # same move set for every agent
+        best = moves[0]
+        while not clock.expired():
+            ...                             # search
+        self.last_stats = {"nodes": 1234, "depth": 4}
+        return best                         # (x, y), one-based
+```
+
+- `game` is a copy, so it is fine to call `game.play()` on it while searching.
+- Use `candidate_moves(game)` for the moves to consider (empty cells within
+  two squares of a stone) so both agents search the same move set.
+- Stop a little before the limit. `Clock(time_limit * 0.9)` is a simple way.
+- Put any numbers worth reporting in `self.last_stats`. They get averaged
+  over the game and saved in the `black_stats` / `white_stats` columns.
+
+`alphabeta` is the agent in `alphabeta.py` wrapped in this interface. The
+wrapper sets its move budget to 90% of the time limit (5 s if there is no
+limit) and reports its search depth, nodes and cache hits.
 
 ## Tests
 
