@@ -7,8 +7,8 @@ Examples:
 
 import argparse
 
-from agents import AGENTS, make_agent
-from match import play_series, save_csv, score
+from agents.registry import AGENTS, make_agent
+from experiments.match import play_series, save_csv, score
 
 
 def main():

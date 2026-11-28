@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from game import BLACK, EMPTY, WHITE, Gomoku, InvalidMove
+from engine.game import BLACK, EMPTY, WHITE, Gomoku, InvalidMove
 
 
 class GomokuTests(unittest.TestCase):

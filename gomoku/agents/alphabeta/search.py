@@ -1,4 +1,9 @@
-"""A Gomoku agent that deepens its alpha-beta search within a move budget."""
+"""A Gomoku agent that deepens its alpha-beta search within a move budget.
+
+Formerly alphabeta.py. Depends on engine/, agents.alphabeta.evaluation and
+agents.alphabeta.tactics. Used directly by play.py and wrapped by
+agents/registry.py, which sets MOVE_TIME_SECONDS before each move.
+"""
 
 from __future__ import annotations
 
@@ -7,16 +12,10 @@ from math import inf
 from time import perf_counter
 from typing import NamedTuple
 
-from evaluation import evaluate as _evaluate
-from game import Gomoku
-from threats import (
-    Move,
-    iter_forcing_threes,
-    nearby_moves,
-    search_moves,
-    symmetric_representatives,
-    winning_moves,
-)
+from agents.alphabeta.evaluation import evaluate as _evaluate
+from agents.alphabeta.tactics import iter_forcing_threes, search_moves, symmetric_representatives
+from engine.game import Gomoku
+from engine.moves import Move, nearby_moves, winning_moves
 
 
 MOVE_TIME_SECONDS = 5.0

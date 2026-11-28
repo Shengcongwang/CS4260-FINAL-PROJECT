@@ -1,4 +1,8 @@
-"""Gomoku rules and board state, independent of terminal input or AI agents."""
+"""Gomoku rules and board state, independent of terminal input or AI agents.
+
+Depends only on NumPy. Everything else (engine.moves, agents, experiments,
+play.py) builds on the Gomoku class and the constants defined here.
+"""
 
 from __future__ import annotations
 

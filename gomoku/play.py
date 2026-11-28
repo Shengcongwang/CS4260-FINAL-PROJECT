@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import re
 
-from alphabeta import AlphaBetaAgent
-from game import BLACK, EMPTY, WHITE, Gomoku, PLAYER_NAMES, SYMBOLS
+from agents.alphabeta.search import AlphaBetaAgent
+from engine.game import BLACK, EMPTY, WHITE, Gomoku, PLAYER_NAMES, SYMBOLS
 
 
 QUIT_COMMANDS = {"q", "quit", "exit"}

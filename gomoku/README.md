@@ -39,17 +39,22 @@ restriction applies to the agent's search candidates.
 
 ## Files
 
-- `game.py`: NumPy board, move validation, turn tracking, win/draw checks, and rendering.
 - `play.py`: interactive board-size selection and human or agent turns.
-- `threats.py`: detection and blocking of the opponent's contiguous threats.
-- `alphabeta.py`: iterative deepening with alpha-beta pruning and a five-second move budget.
-- `evaluation.py`: packed-bit scoring of contiguous stone runs.
-- `rollouts.py`: standalone helper for experiments with sampled continuations.
-- `agents.py`: the interface every agent follows, plus the random and greedy baselines.
-- `openings.py`: fixed opening positions used in the experiments.
-- `match.py`: plays games between two agents, enforces the time limit, writes results to CSV.
 - `run_match.py`: command-line script for running a series of games.
+- `engine/game.py`: NumPy board, move validation, turn tracking, win/draw checks, and rendering.
+- `engine/moves.py`: candidate moves near existing stones and immediate-win detection, including gaps.
+- `agents/base.py`: the interface every agent follows, plus `candidate_moves`.
+- `agents/baselines.py`: the random and greedy baselines.
+- `agents/registry.py`: the alpha-beta wrapper and the `AGENTS` dict used by `run_match.py`.
+- `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a five-second move budget.
+- `agents/alphabeta/evaluation.py`: packed-bit scoring of contiguous stone runs.
+- `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, and detection of contiguous threats.
+- `experiments/openings.py`: fixed opening positions used in the experiments.
+- `experiments/match.py`: plays games between two agents, enforces the time limit, writes results to CSV.
+- `experiments/rollouts.py`: standalone helper for experiments with sampled continuations.
+- `utils/timing.py`: `Clock`, a per-move timer for agents.
 - `tests/`: game-rule, terminal-input, agent and match-runner tests.
+- `CLAUDE.md`: a short map of the code, its layers and conventions.
 
 ## How the alpha-beta agent plays
 
@@ -106,8 +111,8 @@ The agent returns an `(x, y)` tuple using one-based coordinates. Use
 `game.play(x, y)` to validate and apply it.
 
 ```python
-from alphabeta import AlphaBetaAgent
-from game import Gomoku
+from agents.alphabeta.search import AlphaBetaAgent
+from engine.game import Gomoku
 
 game = Gomoku(9)
 agent = AlphaBetaAgent()
@@ -142,7 +147,7 @@ games of greedy vs random on an 11x11 board with 0.2 s per move:
 python run_match.py greedy random --size 11 --games 20 --time 0.2 --out results/test.csv
 ```
 
-Games are played in pairs: each opening from `openings.py` is played twice
+Games are played in pairs: each opening from `experiments/openings.py` is played twice
 with the two agents swapping colors. A win is 1 point and a draw is 0.5. Each
 game is one row in the CSV (who played which color, winner, how the game
 ended, number of moves, time per move, the agent's own search stats, and the
@@ -155,12 +160,14 @@ illegal move. Moves that go over by less than that are counted in the
 
 ### Adding an agent
 
-Subclass `Agent` in `agents.py` and add it to the `AGENTS` dict:
+Subclass `Agent` from `agents/base.py` and add it to the `AGENTS` dict in
+`agents/registry.py`:
 
 ```python
 import random
 
-from agents import Agent, Clock, candidate_moves
+from agents.base import Agent, candidate_moves
+from utils.timing import Clock
 
 class MyAgent(Agent):
     name = "my-agent"
@@ -185,7 +192,7 @@ class MyAgent(Agent):
 - Put any numbers worth reporting in `self.last_stats`. They get averaged
   over the game and saved in the `black_stats` / `white_stats` columns.
 
-`alphabeta` is the agent in `alphabeta.py` wrapped in this interface. The
+`alphabeta` is the agent in `agents/alphabeta/search.py` wrapped in this interface. The
 wrapper sets its move budget to 90% of the time limit (5 s if there is no
 limit) and reports its search depth, nodes and cache hits.
 
