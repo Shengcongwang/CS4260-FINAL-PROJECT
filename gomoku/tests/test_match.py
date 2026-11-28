@@ -14,8 +14,8 @@ from agents.base import Agent, candidate_moves
 from agents.baselines import GreedyAgent, RandomAgent
 from agents.registry import make_agent
 from engine.game import BLACK, WHITE, Gomoku
-from match import FIELDS, play_game, play_series, save_csv, score
-from openings import OPENINGS, opening_moves
+from experiments.match import FIELDS, play_game, play_series, save_csv, score
+from experiments.openings import OPENINGS, opening_moves
 
 
 class CornerAgent(Agent):

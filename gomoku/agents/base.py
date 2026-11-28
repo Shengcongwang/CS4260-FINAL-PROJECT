@@ -1,8 +1,8 @@
 """Common agent interface (split out of agents.py).
 
 Every agent in the experiments is a subclass of Agent. The match runner in
-match.py only ever calls start_game() and choose_move(), so anything that
-follows this interface can be dropped into a tournament.
+experiments/match.py only ever calls start_game() and choose_move(), so
+anything that follows this interface can be dropped into a tournament.
 """
 
 from __future__ import annotations

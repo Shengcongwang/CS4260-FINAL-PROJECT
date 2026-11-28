@@ -3,6 +3,9 @@
 play_game   - one game, returns a dict (one row of the results CSV)
 play_series - many games over the fixed openings, colors swapped
 save_csv    - append rows to a CSV file
+
+Depends on engine.game and experiments.openings. Agents are passed in, so
+this module imports nothing from agents/. Used by run_match.py.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ import os
 import time
 
 from engine.game import BLACK, WHITE, Gomoku, InvalidMove
-from openings import OPENINGS, opening_moves
+from experiments.openings import OPENINGS, opening_moves
 
 
 # A move may run this many seconds over the limit before it counts as a

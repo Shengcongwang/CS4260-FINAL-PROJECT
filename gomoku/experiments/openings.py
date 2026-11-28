@@ -6,6 +6,8 @@ same openings work on 9x9, 11x11 and 15x15.
 
 Every opening gets played twice with the agents swapping colors, so it does
 not matter if an opening is a bit better for one color.
+
+Standard library only. Used by experiments/match.py.
 """
 
 OPENINGS = {

@@ -16,7 +16,7 @@ from agents.alphabeta.search import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _S
 from agents.alphabeta.tactics import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
 from engine.game import BLACK, WHITE, Gomoku
 from engine.moves import nearby_moves, winning_moves
-from rollouts import count_losses
+from experiments.rollouts import count_losses
 
 
 FILLERS = [(x, y) for y in (1, 3, 5, 7, 9, 11) for x in (9, 11)]
