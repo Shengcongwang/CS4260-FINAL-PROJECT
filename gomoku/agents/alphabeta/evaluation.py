@@ -1,4 +1,7 @@
-"""Score maximal contiguous runs with packed bit masks."""
+"""Score maximal contiguous runs with packed bit masks.
+
+Leaf evaluation for agents/alphabeta/search.py. Depends only on engine.game.
+"""
 
 from __future__ import annotations
 

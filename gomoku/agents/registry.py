@@ -6,10 +6,10 @@ AGENTS maps command-line names to agent classes; make_agent builds one.
 
 from __future__ import annotations
 
-import alphabeta
+from agents.alphabeta import search
+from agents.alphabeta.search import AlphaBetaAgent
 from agents.base import Agent
 from agents.baselines import GreedyAgent, RandomAgent
-from alphabeta import AlphaBetaAgent
 
 
 class AlphaBeta(Agent):
@@ -24,7 +24,7 @@ class AlphaBeta(Agent):
         # alphabeta.py reads its budget from a module constant, so set that
         # before each move. Leave some room so we do not hit the hard limit.
         if time_limit is not None:
-            alphabeta.MOVE_TIME_SECONDS = time_limit * 0.9
+            search.MOVE_TIME_SECONDS = time_limit * 0.9
         move = self.agent.choose_move(game)
         self.last_stats = {
             "depth": self.agent.last_depth,

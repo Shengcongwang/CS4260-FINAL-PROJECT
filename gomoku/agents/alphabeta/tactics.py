@@ -1,4 +1,9 @@
-"""Find winning points and contiguous opponent threats in Gomoku."""
+"""Find winning points and contiguous opponent threats in Gomoku.
+
+Alpha-beta-specific part of the old threats.py: search_moves ordering,
+symmetry pruning and open-three detection. Move generation and win checks
+were split out into engine/moves.py. Used by agents/alphabeta/search.py.
+"""
 
 from __future__ import annotations
 

@@ -11,12 +11,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from alphabeta import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _SearchTimeout, _evaluate, _minimax
+from agents.alphabeta.evaluation import RUN_POINTS
+from agents.alphabeta.search import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _SearchTimeout, _evaluate, _minimax
+from agents.alphabeta.tactics import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
 from engine.game import BLACK, WHITE, Gomoku
 from engine.moves import nearby_moves, winning_moves
-from evaluation import RUN_POINTS
 from rollouts import count_losses
-from threats import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
 
 
 FILLERS = [(x, y) for y in (1, 3, 5, 7, 9, 11) for x in (9, 11)]
@@ -125,7 +125,7 @@ class AlphaBetaTests(unittest.TestCase):
         def only_move(position):
             return [continuation[position.move_count - game.move_count]]
 
-        with patch("alphabeta.search_moves", side_effect=only_move):
+        with patch("agents.alphabeta.search.search_moves", side_effect=only_move):
             # The final stone wins. One fewer turn leaves a threatening board
             # that receives a heuristic score instead of a terminal loss.
             budget = _SearchBudget(inf)
@@ -218,9 +218,9 @@ class AlphaBetaTests(unittest.TestCase):
             return 10 if position.last_move == second else 0
 
         with (
-            patch("alphabeta.search_moves", return_value=[first, second]),
-            patch("alphabeta.perf_counter", side_effect=lambda: now),
-            patch("alphabeta._minimax", side_effect=score_candidate),
+            patch("agents.alphabeta.search.search_moves", return_value=[first, second]),
+            patch("agents.alphabeta.search.perf_counter", side_effect=lambda: now),
+            patch("agents.alphabeta.search._minimax", side_effect=score_candidate),
         ):
             self.assertEqual(agent.choose_move(game), second)
         self.assertEqual(agent.last_depth, 11)
@@ -229,7 +229,7 @@ class AlphaBetaTests(unittest.TestCase):
         game = Gomoku(9)
         game.play(5, 5)
         agent = AlphaBetaAgent()
-        with patch("alphabeta.perf_counter", side_effect=[0.0, 5.0]):
+        with patch("agents.alphabeta.search.perf_counter", side_effect=[0.0, 5.0]):
             self.assertIn(agent.choose_move(game), game.legal_moves())
         self.assertEqual(agent.last_depth, 0)
 
@@ -261,9 +261,9 @@ class AlphaBetaTests(unittest.TestCase):
         agent = AlphaBetaAgent()
 
         with (
-            patch("alphabeta.winning_moves", wraps=winning_moves) as scan,
-            patch("alphabeta.iter_forcing_threes", side_effect=AssertionError("three check ran")),
-            patch("alphabeta._minimax", side_effect=AssertionError("search ran")),
+            patch("agents.alphabeta.search.winning_moves", wraps=winning_moves) as scan,
+            patch("agents.alphabeta.search.iter_forcing_threes", side_effect=AssertionError("three check ran")),
+            patch("agents.alphabeta.search._minimax", side_effect=AssertionError("search ran")),
         ):
             move = agent.choose_move(game)
 
@@ -314,8 +314,8 @@ class AlphaBetaTests(unittest.TestCase):
             return _minimax(position, depth, alpha, beta, player, budget)
 
         with (
-            patch("alphabeta.perf_counter", side_effect=lambda: now),
-            patch("alphabeta._minimax", side_effect=evaluate_first_iteration),
+            patch("agents.alphabeta.search.perf_counter", side_effect=lambda: now),
+            patch("agents.alphabeta.search._minimax", side_effect=evaluate_first_iteration),
         ):
             # (2, 5) blocks White and forms an alive three for Black.
             self.assertEqual(agent.choose_move(game), (2, 5))
