@@ -12,7 +12,7 @@ import json
 import os
 import time
 
-from game import BLACK, WHITE, Gomoku, InvalidMove
+from engine.game import BLACK, WHITE, Gomoku, InvalidMove
 from openings import OPENINGS, opening_moves
 
 

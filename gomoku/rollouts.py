@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from random import Random
 
-from game import Gomoku
-from threats import nearby_moves, winning_moves
+from engine.game import Gomoku
+from engine.moves import nearby_moves, winning_moves
 
 
 def count_losses(

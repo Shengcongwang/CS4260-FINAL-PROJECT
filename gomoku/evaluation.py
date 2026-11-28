@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from game import DIRECTIONS, Gomoku
+from engine.game import DIRECTIONS, Gomoku
 
 
 RUN_POINTS = {

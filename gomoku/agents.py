@@ -12,7 +12,7 @@ import time
 
 import alphabeta
 from alphabeta import AlphaBetaAgent
-from threats import nearby_moves, winning_moves
+from engine.moves import nearby_moves, winning_moves
 
 
 class Clock:

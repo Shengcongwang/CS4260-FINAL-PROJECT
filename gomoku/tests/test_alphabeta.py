@@ -12,10 +12,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alphabeta import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _SearchTimeout, _evaluate, _minimax
+from engine.game import BLACK, WHITE, Gomoku
+from engine.moves import nearby_moves, winning_moves
 from evaluation import RUN_POINTS
-from game import BLACK, WHITE, Gomoku
 from rollouts import count_losses
-from threats import iter_forcing_threes, iter_runs, nearby_moves, search_moves, symmetric_representatives, winning_moves
+from threats import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
 
 
 FILLERS = [(x, y) for y in (1, 3, 5, 7, 9, 11) for x in (9, 11)]

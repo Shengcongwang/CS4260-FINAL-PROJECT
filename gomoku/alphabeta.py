@@ -7,16 +7,10 @@ from math import inf
 from time import perf_counter
 from typing import NamedTuple
 
+from engine.game import Gomoku
+from engine.moves import Move, nearby_moves, winning_moves
 from evaluation import evaluate as _evaluate
-from game import Gomoku
-from threats import (
-    Move,
-    iter_forcing_threes,
-    nearby_moves,
-    search_moves,
-    symmetric_representatives,
-    winning_moves,
-)
+from threats import iter_forcing_threes, search_moves, symmetric_representatives
 
 
 MOVE_TIME_SECONDS = 5.0
