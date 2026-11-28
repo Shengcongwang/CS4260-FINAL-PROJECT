@@ -1,0 +1,109 @@
+# CLAUDE.md
+
+Map of the `gomoku/` code for AI assistants and new teammates. Game rules, the
+alpha-beta algorithm and the CSV columns are described in README.md.
+
+## Layers
+
+```
+  play.py        run_match.py        entry scripts, run from gomoku/
+    |    \       /        \
+    |    agents/        experiments/  agents: interface, baselines, registry, alphabeta/
+    |    |     \              |       experiments: openings, match runner, rollouts
+    |    |   utils/           |       utils: Clock (standard library only; nothing imports it)
+    |    v                    |
+    +-> engine/ <-------------+       engine: Gomoku rules, move generation (NumPy only)
+```
+
+Dependency rule: `engine/` imports nothing from `agents/`, `experiments/` or `utils/`.
+`agents/` imports `engine/` (and may use `utils/`), never `experiments/`. `experiments/`
+imports `engine/` only; agents are passed in as objects. The entry scripts wire it together.
+
+Imports are absolute from the `gomoku/` root (`from engine.game import Gomoku`). Nothing is
+installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
+`__init__.py` is docstring-only: import each symbol from the module that defines it.
+
+## Where things live
+
+| Module | Contents |
+| --- | --- |
+| `engine/game.py` | `Gomoku` (board, `play`, win/draw, `copy`, `render`), `InvalidMove`, `EMPTY`/`BLACK`/`WHITE`, `DIRECTIONS`, `SUPPORTED_SIZES` |
+| `engine/moves.py` | `Move` alias, `nearby_moves` (empty cells within two squares of a stone, center first), `winning_moves` (including gap completions) |
+| `agents/base.py` | `Agent` base class, `candidate_moves` |
+| `agents/baselines.py` | `RandomAgent`, `GreedyAgent` |
+| `agents/registry.py` | `AlphaBeta` wrapper, `AGENTS` name -> class dict, `make_agent(name)` |
+| `agents/alphabeta/search.py` | `AlphaBetaAgent`, `_minimax`, `MOVE_TIME_SECONDS`, `WIN_SCORE`, per-turn transposition table |
+| `agents/alphabeta/evaluation.py` | `evaluate`, `RUN_POINTS` (bit-mask scoring of contiguous runs) |
+| `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes` |
+| `experiments/openings.py` | `OPENINGS` (offsets from the center), `opening_moves` |
+| `experiments/match.py` | `play_game`, `play_series`, `score`, `save_csv`, `FIELDS`, `SLACK` |
+| `experiments/rollouts.py` | `count_losses` (sampled tactical continuations) |
+| `utils/timing.py` | `Clock` per-move timer |
+| `play.py`, `run_match.py` | Terminal game; batch matches with optional CSV output |
+
+## Conventions
+
+- Coordinates are one-based `(x, y)`: x is the column from the left, y the row from the
+  top. `Gomoku.play(x, y)`, agent moves and the CSV `move_list` all use them.
+- `game.board` is an `np.int8` array indexed `board[y - 1, x - 1]` (`EMPTY = 0`, `BLACK = 1`,
+  `WHITE = -1`); Black moves first. `SUPPORTED_SIZES = (9, 11, 15)`; others raise `ValueError`.
+- Five or more in a row wins. `game.result` is from Black's view: `+1` Black won, `-1`
+  White won, `0` draw, `None` ongoing. Match rows use the same sign.
+- Change the board only through `play()`, which raises `InvalidMove` and leaves the state
+  unchanged on a bad move. After the game ends `current_player` stays on the last mover.
+
+## Agent contract
+
+Defined in `agents/base.py`, enforced by `experiments/match.py`:
+- `name`: class attribute, written to CSV rows and used by `score()`. `run_match.py`
+  appends `-A`/`-B` when both agents have the same name.
+- `start_game(seed)`: called once before each game (Black gets `seed`, White `seed + 1`).
+  Reset RNGs and per-game state here.
+- `choose_move(game, time_limit=None)`: returns one-based `(x, y)`; `game` is a copy, safe to `play()` on.
+- `last_stats`: dict of numbers, summed after every move and saved as per-move averages
+  (JSON) in `black_stats`/`white_stats`, so refresh it on every move.
+- Time: each call is timed with `time.perf_counter()`. Over `time_limit` counts in
+  `*_overtime`; over `time_limit + SLACK` (0.05 s) loses by `timeout`. A move `play(*move)`
+  rejects (`InvalidMove`/`TypeError`) loses by `illegal move`. `None` means no limit.
+
+## Adding a new agent
+
+1. Create `agents/<name>.py` (or a subpackage like `agents/alphabeta/`) with a subclass of
+   `agents.base.Agent`: set `name`, implement `start_game` and `choose_move`. Use
+   `candidate_moves(game)` so every agent searches the same move set, and stop early,
+   e.g. with `Clock(time_limit * 0.9)` from `utils/timing.py`.
+2. Add the class to `AGENTS` in `agents/registry.py`; `run_match.py` takes its
+   command-line choices from that dict.
+3. Add a test file to `tests/` (flat; copy the `sys.path.insert` header of an existing one).
+4. Run the tests, then e.g. `python3 run_match.py <name> greedy --time 0.2 --out results/<file>.csv`.
+
+## Commands (run from `gomoku/`; Python 3.9+ and NumPy)
+
+```
+python3 -m unittest discover -s tests       # all tests
+python3 play.py [--agent white|black]       # terminal game; no flag = two humans
+python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv] [--quiet]
+```
+
+## Gotchas
+
+- `AlphaBetaAgent` is not an `Agent`: its `choose_move(game)` takes no `time_limit` and
+  reads the module global `MOVE_TIME_SECONDS` in `agents/alphabeta/search.py`. The
+  registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * 0.9`);
+  a `from ... import` copy would not reach the search. With `time_limit=None` it is left
+  unchanged, so it keeps the last value set in the process (5.0 only in a fresh one).
+  `play.py` uses `AlphaBetaAgent` directly with the 5.0 default.
+- `save_csv` appends and writes the header only for a new file; use a fresh path per run.
+- `play_series` plays color-swapped pairs, so an odd `--games` plays one extra game.
+- `candidate_moves` (agents/base.py) is `nearby_moves` plus the center on an empty board.
+  `AlphaBetaAgent` calls `nearby_moves` and handles the empty board itself. The two are
+  kept separate; merging them could change baseline results.
+- `agents/alphabeta/tactics.py` imports private helpers (`_move_layout`,
+  `_nearby_indexes`, `_five_cell_windows`) from `engine/moves.py`.
+- `experiments/rollouts.py` is used only by `tests/test_alphabeta.py`; `utils/timing.Clock`
+  is not used by any built-in agent. `results/` is not in `.gitignore`.
+- Keep `tests/` flat. Under `discover -s tests`, a `tests/agents/` package would be
+  imported as the top-level name `agents` and collide with the real package.
+- Patch names where they are looked up, e.g. `patch("agents.alphabeta.search.perf_counter")`.
+- Python 3.9: keep `from __future__ import annotations` in modules with `X | None` or
+  `list[...]` annotations; `X | None` outside annotations needs 3.10.
