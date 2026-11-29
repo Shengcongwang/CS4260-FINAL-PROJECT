@@ -36,7 +36,7 @@ installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
 | `agents/alphabeta/evaluation.py` | `evaluate`, `RUN_POINTS` (bit-mask scoring of contiguous runs) |
 | `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes` |
 | `experiments/openings.py` | `OPENINGS` (offsets from the center), `opening_moves` |
-| `experiments/match.py` | `play_game`, `play_series`, `score`, `save_csv`, `FIELDS`, `SLACK` |
+| `experiments/match.py` | `play_game`, `play_series` (optional `move_log`), `score`, `save_csv`, `FIELDS`, `MOVE_FIELDS`, `SLACK` |
 | `experiments/rollouts.py` | `count_losses` (sampled tactical continuations) |
 | `utils/timing.py` | `Clock` per-move timer |
 | `play.py`, `run_match.py` | Terminal game; batch matches with optional CSV output |
@@ -62,6 +62,8 @@ Defined in `agents/base.py`, enforced by `experiments/match.py`:
 - `choose_move(game, time_limit=None)`: returns one-based `(x, y)`; `game` is a copy, safe to `play()` on.
 - `last_stats`: dict of numbers, summed after every move and saved as per-move averages
   (JSON) in `black_stats`/`white_stats`, so refresh it on every move.
+- `last_reason`: optional text (default `""`), written only to the per-move log
+  (`--moves-out`). Never put text in `last_stats`: `0 + "text"` raises `TypeError`.
 - Time: each call is timed with `time.perf_counter()`. Over `time_limit` counts in
   `*_overtime`; over `time_limit + SLACK` (0.05 s) loses by `timeout`. A move `play(*move)`
   rejects (`InvalidMove`/`TypeError`) loses by `illegal move`. `None` means no limit.
@@ -82,7 +84,8 @@ Defined in `agents/base.py`, enforced by `experiments/match.py`:
 ```
 python3 -m unittest discover -s tests       # all tests
 python3 play.py [--agent white|black]       # terminal game; no flag = two humans
-python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv] [--quiet]
+python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv]
+                        [--moves-out M.csv] [--quiet]
 ```
 
 ## Gotchas

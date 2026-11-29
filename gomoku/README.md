@@ -153,6 +153,12 @@ game is one row in the CSV (who played which color, winner, how the game
 ended, number of moves, time per move, the agent's own search stats, and the
 full move list).
 
+Add `--moves-out results/moves.csv` to also save one row per move
+(`MOVE_FIELDS` in `experiments/match.py`): board size, time limit, the game's
+`seed` (to match it with its game row), ply, color, agent, move, time used,
+the agent's `last_reason` and that move's `last_stats`. Opening stones and a
+forfeited move are not included.
+
 Time limit: the runner times every `choose_move` call. Going over the limit
 by more than 0.05 s loses the game (`reason = timeout`), and so does an
 illegal move. Moves that go over by less than that are counted in the
@@ -191,6 +197,8 @@ class MyAgent(Agent):
 - Stop a little before the limit. `Clock(time_limit * 0.9)` is a simple way.
 - Put any numbers worth reporting in `self.last_stats`. They get averaged
   over the game and saved in the `black_stats` / `white_stats` columns.
+- Optionally set `self.last_reason` to a short text explaining the move. It
+  only goes to the per-move log. Keep text out of `last_stats`, which is summed.
 
 `alphabeta` is the agent in `agents/alphabeta/search.py` wrapped in this interface. The
 wrapper sets its move budget to 90% of the time limit (5 s if there is no
