@@ -2,7 +2,10 @@
 
 play_game   - one game, returns a dict (one row of the results CSV)
 play_series - many games over the fixed openings, colors swapped
-save_csv    - append rows to a CSV file
+save_csv    - append rows to a CSV file (game rows, or move rows with MOVE_FIELDS)
+
+Pass a list as move_log to play_game or play_series to also collect one row
+per played move (MOVE_FIELDS). With move_log=None nothing extra is recorded.
 
 Depends on engine.game and experiments.openings. Agents are passed in, so
 this module imports nothing from agents/. Used by run_match.py.
@@ -32,14 +35,25 @@ FIELDS = [
     "black_stats", "white_stats", "move_list",
 ]
 
+# One row per played move. seed joins a move row to its game row within a
+# series. stats is that move's last_stats as JSON; reason is last_reason.
+MOVE_FIELDS = [
+    "size", "time_limit", "seed", "ply", "color", "agent",
+    "move", "time_used", "reason", "stats",
+]
 
-def play_game(black, white, size=9, time_limit=None, opening="empty", seed=0, slack=SLACK):
+
+def play_game(black, white, size=9, time_limit=None, opening="empty", seed=0, slack=SLACK,
+              move_log=None):
     """Play one game and return a result row.
 
     result is from Black's point of view: +1 Black won, -1 White won, 0 draw.
     reason is how the game ended: "five", "draw", "illegal move" or "timeout".
     An agent that plays an illegal move or goes over time_limit + slack
     loses the game immediately.
+
+    If move_log is a list, a MOVE_FIELDS dict is appended to it for every
+    move an agent plays. Opening stones and the forfeited move are not logged.
     """
     game = Gomoku(size)
     history = []
@@ -82,6 +96,20 @@ def play_game(black, white, size=9, time_limit=None, opening="empty", seed=0, sl
             break
         history.append(move)
 
+        if move_log is not None:
+            move_log.append({
+                "size": size,
+                "time_limit": time_limit,
+                "seed": seed,
+                "ply": game.move_count,  # opening stones count too
+                "color": "black" if player == BLACK else "white",
+                "agent": agent.name,
+                "move": f"{move[0]},{move[1]}",
+                "time_used": round(used, 5),
+                "reason": getattr(agent, "last_reason", ""),
+                "stats": json.dumps(getattr(agent, "last_stats", {})),
+            })
+
     if forfeit is not None:
         loser, reason = forfeit
         result = -loser
@@ -113,12 +141,14 @@ def play_game(black, white, size=9, time_limit=None, opening="empty", seed=0, sl
     return row
 
 
-def play_series(agent_a, agent_b, size=9, time_limit=None, games=20, seed=0, verbose=False):
+def play_series(agent_a, agent_b, size=9, time_limit=None, games=20, seed=0, verbose=False,
+                move_log=None):
     """Play `games` games between two agents.
 
     Games come in pairs: the same opening, once with A as Black and once
     with B as Black. We go through the openings in order and start over when
     we run out, so `games` should be even. Every game gets its own seed.
+    move_log is passed to every play_game call.
     """
     names = list(OPENINGS)
     rows = []
@@ -128,7 +158,8 @@ def play_series(agent_a, agent_b, size=9, time_limit=None, games=20, seed=0, ver
         for black, white in ((agent_a, agent_b), (agent_b, agent_a)):
             # +2 per game because play_game uses seed and seed + 1
             game_seed = seed + 2 * len(rows)
-            row = play_game(black, white, size, time_limit, opening, game_seed)
+            row = play_game(black, white, size, time_limit, opening, game_seed,
+                            move_log=move_log)
             rows.append(row)
             if verbose:
                 print(f"game {len(rows):3d}  {opening:11s} {row['black']} (B) vs "
@@ -153,14 +184,17 @@ def score(rows, name):
     return points, played
 
 
-def save_csv(rows, path):
-    """Append rows to path, writing the header first if the file is new."""
+def save_csv(rows, path, fields=FIELDS):
+    """Append rows to path, writing the header first if the file is new.
+
+    Use fields=MOVE_FIELDS for the rows collected in a move_log.
+    """
     new_file = not os.path.exists(path)
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
     with open(path, "a", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDS)
+        writer = csv.DictWriter(f, fieldnames=fields)
         if new_file:
             writer.writeheader()
         writer.writerows(rows)

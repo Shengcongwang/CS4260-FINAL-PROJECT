@@ -14,7 +14,7 @@ from agents.base import Agent, candidate_moves
 from agents.baselines import GreedyAgent, RandomAgent
 from agents.registry import make_agent
 from engine.game import BLACK, WHITE, Gomoku
-from experiments.match import FIELDS, play_game, play_series, save_csv, score
+from experiments.match import FIELDS, MOVE_FIELDS, play_game, play_series, save_csv, score
 from experiments.openings import OPENINGS, opening_moves
 
 
@@ -96,6 +96,17 @@ class AgentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_agent("nope")
 
+    def test_alphabeta_wrapper_reports_the_reason(self):
+        game = Gomoku(9)
+        for x in range(1, 5):
+            game.play(x, 1)
+            game.play(x, 9)
+        agent = make_agent("alphabeta")
+        agent.start_game(0)
+        # No time limit, so the shared MOVE_TIME_SECONDS is left alone.
+        self.assertEqual(agent.choose_move(game), (5, 1))
+        self.assertEqual(agent.last_reason, "immediate win")
+
 
 class MatchTests(unittest.TestCase):
     def test_random_game_finishes(self):
@@ -174,6 +185,43 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(len(saved), 4)
         self.assertEqual(saved[0]["black"], "greedy")
         self.assertEqual(list(saved[0]), FIELDS)
+
+    def test_move_log(self):
+        moves = []
+        row = play_game(RandomAgent(), GreedyAgent(), seed=4, opening="direct", move_log=moves)
+        played = row["move_list"].split()[2:]  # "direct" places two stones
+        self.assertEqual([m["move"] for m in moves], played)
+        self.assertEqual([m["ply"] for m in moves], list(range(3, row["moves"] + 1)))
+        self.assertEqual(set(moves[0]), set(MOVE_FIELDS))
+        for i, m in enumerate(moves):
+            self.assertEqual(m["color"], ("black", "white")[i % 2])
+            self.assertEqual(m["agent"], "random" if m["color"] == "black" else "greedy")
+            self.assertEqual((m["seed"], m["size"], m["reason"], m["stats"]), (4, 9, "", "{}"))
+
+    def test_move_log_does_not_change_the_game(self):
+        plain = play_game(RandomAgent(), GreedyAgent(), seed=5)
+        logged = play_game(RandomAgent(), GreedyAgent(), seed=5, move_log=[])
+        for key in ("move_list", "winner", "reason", "moves"):
+            self.assertEqual(plain[key], logged[key])
+
+    def test_forfeited_move_is_not_logged(self):
+        moves = []
+        row = play_game(RandomAgent(), CornerAgent(), size=9, opening="center", move_log=moves)
+        self.assertEqual(row["reason"], "illegal move")
+        self.assertEqual(len(moves), row["moves"] - 1)
+
+    def test_series_move_log_csv(self):
+        moves = []
+        rows = play_series(GreedyAgent(), RandomAgent(), games=2, move_log=moves)
+        self.assertEqual({m["seed"] for m in moves}, {row["seed"] for row in rows})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "moves.csv")
+            save_csv(moves, path, MOVE_FIELDS)
+            save_csv(moves, path, MOVE_FIELDS)
+            with open(path, newline="") as f:
+                saved = list(csv.DictReader(f))
+        self.assertEqual(len(saved), 2 * len(moves))
+        self.assertEqual(list(saved[0]), MOVE_FIELDS)
 
 
 if __name__ == "__main__":

@@ -3,12 +3,13 @@
 Examples:
     python run_match.py greedy random
     python run_match.py greedy random --size 15 --games 40 --time 0.2 --out results/test.csv
+    python run_match.py alphabeta greedy --time 0.2 --out results/games.csv --moves-out results/moves.csv
 """
 
 import argparse
 
 from agents.registry import AGENTS, make_agent
-from experiments.match import play_series, save_csv, score
+from experiments.match import MOVE_FIELDS, play_series, save_csv, score
 
 
 def main():
@@ -20,6 +21,7 @@ def main():
     parser.add_argument("--time", type=float, default=None, help="seconds per move, default no limit")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", default=None, help="CSV file to append the results to")
+    parser.add_argument("--moves-out", default=None, help="CSV file to append one row per move to")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -30,7 +32,9 @@ def main():
         a.name += "-A"
         b.name += "-B"
 
-    rows = play_series(a, b, args.size, args.time, args.games, args.seed, verbose=not args.quiet)
+    moves = [] if args.moves_out else None
+    rows = play_series(a, b, args.size, args.time, args.games, args.seed, verbose=not args.quiet,
+                       move_log=moves)
 
     points_a, played = score(rows, a.name)
     points_b, _ = score(rows, b.name)
@@ -42,6 +46,9 @@ def main():
     if args.out:
         save_csv(rows, args.out)
         print(f"saved {len(rows)} games to {args.out}")
+    if args.moves_out:
+        save_csv(moves, args.moves_out, MOVE_FIELDS)
+        print(f"saved {len(moves)} moves to {args.moves_out}")
 
 
 if __name__ == "__main__":
