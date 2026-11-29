@@ -96,6 +96,17 @@ class AgentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_agent("nope")
 
+    def test_alphabeta_wrapper_reports_the_reason(self):
+        game = Gomoku(9)
+        for x in range(1, 5):
+            game.play(x, 1)
+            game.play(x, 9)
+        agent = make_agent("alphabeta")
+        agent.start_game(0)
+        # No time limit, so the shared MOVE_TIME_SECONDS is left alone.
+        self.assertEqual(agent.choose_move(game), (5, 1))
+        self.assertEqual(agent.last_reason, "immediate win")
+
 
 class MatchTests(unittest.TestCase):
     def test_random_game_finishes(self):

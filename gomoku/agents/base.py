@@ -30,6 +30,9 @@ class Agent:
         # Numbers describing the last search (nodes, depth, simulations...).
         # The runner averages these over the game and writes them to the CSV.
         self.last_stats = {}
+        # Optional text saying why the last move was chosen ("immediate win").
+        # Only the per-move log records it; keep it out of last_stats, which is summed.
+        self.last_reason = ""
 
     def start_game(self, seed):
         """Called once before every game. Reset any state / RNG here."""

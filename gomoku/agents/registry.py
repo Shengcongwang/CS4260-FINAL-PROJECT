@@ -31,6 +31,7 @@ class AlphaBeta(Agent):
             "nodes": self.agent.last_nodes,
             "cache_hits": self.agent.last_cache_hits,
         }
+        self.last_reason = self.agent.last_reason
         return move
 
 
