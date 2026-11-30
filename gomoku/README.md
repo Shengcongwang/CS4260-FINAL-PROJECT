@@ -238,7 +238,7 @@ limit) and reports its search depth, nodes and cache hits.
 search agents think for the same 90% of the time limit (`TIME_MARGIN` in
 `agents/registry.py`).
 
-`run_final.sh 9` and `run_final.sh 15` run the experiment used in the report
+`run_final.sh 9`, `run_final.sh 11` and `run_final.sh 15` run the experiment used in the report
 (0.2 s, 1 s, 2 s and 5 s per move, plus the baselines) into `results/final/`.
 
 ## Tests

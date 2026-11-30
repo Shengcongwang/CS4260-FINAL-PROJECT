@@ -1,6 +1,6 @@
 #!/bin/sh
 # The final experiment for one board size. Run one per board, side by side:
-#     ./run_final.sh 9      ./run_final.sh 15
+#     ./run_final.sh 9      ./run_final.sh 11      ./run_final.sh 15
 # Results go to results/final/. Cheap settings come first, and the long ones
 # are split into passes of 60 games (30 openings x both colors), because a
 # sweep only saves when a setting is finished.
