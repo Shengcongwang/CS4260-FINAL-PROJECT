@@ -13,9 +13,9 @@ from time import perf_counter
 from typing import NamedTuple
 
 from agents.alphabeta.evaluation import evaluate as _evaluate
-from agents.alphabeta.tactics import iter_forcing_threes, search_moves, symmetric_representatives
+from agents.alphabeta.tactics import precheck_move, search_moves, symmetric_representatives
 from engine.game import Gomoku
-from engine.moves import Move, nearby_moves, winning_moves
+from engine.moves import Move, nearby_moves
 
 
 MOVE_TIME_SECONDS = 5.0
@@ -113,7 +113,9 @@ def _minimax(
 class AlphaBetaAgent:
     """Check immediate wins and forcing threes before searching."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, time_limit: float | None = None) -> None:
+        """Use the given per-move budget in seconds, or the default budget."""
+        self.time_limit = time_limit
         self.last_reason = ""
         self.last_depth = 0
         self.last_nodes = 0
@@ -123,7 +125,8 @@ class AlphaBetaAgent:
         """Choose a legal move without modifying the game."""
         if game.game_over:
             raise ValueError("Cannot choose a move after the game ends.")
-        budget = _SearchBudget(perf_counter() + MOVE_TIME_SECONDS)
+        seconds = MOVE_TIME_SECONDS if self.time_limit is None else self.time_limit
+        budget = _SearchBudget(perf_counter() + seconds)
         self.last_depth = 0
         self.last_nodes = 0
         self.last_cache_hits = 0
@@ -133,26 +136,11 @@ class AlphaBetaAgent:
             return center, center
 
         player = game.current_player
-        candidates = nearby_moves(game)
-        wins = winning_moves(game, player, candidates)
-        if wins:
-            self.last_reason = "immediate win"
-            return wins[0]
+        move, reason, blocks = precheck_move(game, nearby_moves(game))
+        if move is not None:
+            self.last_reason = reason
+            return move
 
-        opponent_wins = winning_moves(game, -player, candidates)
-        if opponent_wins:
-            self.last_reason = "block alive four"
-            return opponent_wins[0]
-
-        board = game.board.tolist()
-        extensions = {
-            move for _, choices in iter_forcing_threes(board, player) for move in choices
-        }
-        if extensions:
-            self.last_reason = "create open four"
-            return next(move for move in candidates if move in extensions)
-
-        blocks = {move for ends, _ in iter_forcing_threes(board, -player) for move in ends}
         moves = search_moves(game)
         if blocks:
             moves = [move for move in moves if move in blocks]

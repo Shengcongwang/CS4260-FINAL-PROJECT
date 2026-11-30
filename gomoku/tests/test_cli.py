@@ -47,7 +47,7 @@ class InputParsingTests(unittest.TestCase):
 
 
 class InteractiveGameTests(unittest.TestCase):
-    def run_game(self, inputs, agent_side=None):
+    def run_game(self, inputs, agent_side=None, *, time_ms=None, algorithm="alphabeta"):
         prompts = []
         answers = iter(inputs)
 
@@ -60,7 +60,7 @@ class InteractiveGameTests(unittest.TestCase):
 
         output = io.StringIO()
         with patch("builtins.input", side_effect=fake_input), contextlib.redirect_stdout(output):
-            exit_code = play.main(agent_side=agent_side)
+            exit_code = play.main(agent_side=agent_side, time_ms=time_ms, algorithm=algorithm)
         return exit_code, prompts, output.getvalue()
 
     def test_full_game_retries_invalid_moves_and_stops_at_black_win(self):
@@ -91,14 +91,55 @@ class InteractiveGameTests(unittest.TestCase):
             agent = agent_class.return_value
             agent.choose_move.return_value = (5, 5)
             agent.last_reason = "alpha-beta search"
-            exit_code, prompts, output = self.run_game(["9", "1 1", "q"], agent_side=WHITE)
+            exit_code, prompts, output = self.run_game(["9", "250", "1 1", "q"], agent_side=WHITE)
 
         self.assertEqual(exit_code, 0)
+        agent_class.assert_called_once_with(time_limit=0.25)
         agent.choose_move.assert_called_once()
-        self.assertEqual(len(prompts), 3)
-        self.assertTrue(all("Black (X)" in prompt for prompt in prompts[1:]))
+        self.assertEqual(len(prompts), 4)
+        self.assertIn("ms", prompts[1])
+        self.assertTrue(all("Black (X)" in prompt for prompt in prompts[2:]))
         self.assertIn("White (O, AI) played (5, 5)", output)
         self.assertRegex(output, r"(?m)^ 5 \|(?:\s+\+){4}\s+O")
+
+    def test_invalid_thinking_times_retry_and_blank_uses_default(self):
+        with patch("play.AlphaBetaAgent") as agent_class:
+            exit_code, prompts, _ = self.run_game(["9", "0", "2.5", "", "q"], agent_side=WHITE)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 5)
+        self.assertEqual(prompts[1:4], [prompts[1]] * 3)
+        self.assertIn("ms", prompts[1])
+        agent_class.assert_called_once_with(time_limit=5.0)
+
+    def test_explicit_thinking_time_skips_the_prompt(self):
+        with patch("play.AlphaBetaAgent") as agent_class:
+            exit_code, prompts, _ = self.run_game(["9", "q"], agent_side=WHITE, time_ms=75)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("Black (X)", prompts[1])
+        agent_class.assert_called_once_with(time_limit=0.075)
+
+    def test_mcts_uses_selected_board_size_and_time_on_each_turn(self):
+        with patch("play.MCTSAgent") as agent_class:
+            agent = agent_class.return_value
+            agent.choose_move.side_effect = [(2, 1), (3, 1)]
+            agent.last_reason = "mcts search"
+            exit_code, prompts, output = self.run_game(
+                ["11", "250", "1 1", "2 2", "q"], agent_side=WHITE, algorithm="mcts"
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("Board size", prompts[0])
+        self.assertIn("ms", prompts[1])
+        self.assertEqual(len(prompts), 5)
+        self.assertIn("MCTS plays White", output)
+        self.assertIn("White (O, AI) played (3, 1)", output)
+        self.assertEqual(agent.choose_move.call_count, 2)
+        for call in agent.choose_move.call_args_list:
+            self.assertEqual(call.args[0].size, 11)
+            self.assertEqual(call.kwargs["time_limit"], 0.25)
 
     def test_quit_at_size_prompt(self):
         exit_code, _, _ = self.run_game(["q"])

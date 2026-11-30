@@ -1,6 +1,6 @@
 # Gomoku
 
-A terminal Gomoku game with two-player mode, an alpha-beta opponent, and a
+A terminal Gomoku game with two-player mode, alpha-beta and MCTS opponents, and a
 reusable Python game engine. Requires Python 3.9+ and NumPy.
 
 ## Run
@@ -16,10 +16,16 @@ py -3.9 -m venv .venv
 
 If your Python environment already has NumPy, run `python play.py` instead.
 Once the environment is set up, only the final command is needed to play again.
-To play against the alpha-beta agent, add `--agent white` or `--agent black`.
+To play against an AI, add `--agent white` or `--agent black` to choose its
+color. Alpha-beta is the default. Pass `--algorithm mcts` to play against MCTS.
+After choosing a board size, enter the AI's time per move in milliseconds.
+Press Enter to use the default of 5,000 ms (5 seconds). You can also skip
+the time prompt by passing `--time-ms` with a positive whole number.
 
 ```powershell
 .\.venv\Scripts\python.exe play.py --agent white
+.\.venv\Scripts\python.exe play.py --agent white --algorithm mcts
+.\.venv\Scripts\python.exe play.py --agent white --algorithm mcts --time-ms 200
 ```
 
 1. Choose `9`, `11`, or `15`. Dimensions such as `9x9` and `15*15` also work.
@@ -46,7 +52,7 @@ restriction applies to the agent's search candidates.
 - `agents/base.py`: the interface every agent follows, plus `candidate_moves`.
 - `agents/baselines.py`: the random and greedy baselines.
 - `agents/registry.py`: the alpha-beta wrapper and the `AGENTS` dict used by `run_match.py`.
-- `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a five-second move budget.
+- `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a configurable move budget.
 - `agents/alphabeta/evaluation.py`: packed-bit scoring of contiguous stone runs.
 - `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, and detection of contiguous threats.
 - `experiments/openings.py`: fixed opening positions used in the experiments.
@@ -73,7 +79,8 @@ A three only triggers steps 3 and 4 when at least one of its empty ends has
 another empty cell beyond it. The edge of the board closes an end.
 
 For step 4 or ordinary play, the agent searches one move ahead, then two, then
-three, until its five-second move budget expires or it resolves the position.
+three, until its move budget expires or it resolves the position. In interactive
+play, the default move budget is five seconds.
 Outside step 4 it considers every empty cell within two squares of a stone,
 including diagonals. Immediate wins and blocks go first, followed by moves
 near promising lines. Alpha-beta pruning can skip replies that cannot change

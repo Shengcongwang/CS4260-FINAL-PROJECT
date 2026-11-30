@@ -83,19 +83,19 @@ Defined in `agents/base.py`, enforced by `experiments/match.py`:
 
 ```
 python3 -m unittest discover -s tests       # all tests
-python3 play.py [--agent white|black]       # terminal game; no flag = two humans
+python3 play.py [--agent white|black [--time-ms MS]]
 python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv]
                         [--moves-out M.csv] [--quiet]
 ```
 
 ## Gotchas
 
-- `AlphaBetaAgent` is not an `Agent`: its `choose_move(game)` takes no `time_limit` and
-  reads the module global `MOVE_TIME_SECONDS` in `agents/alphabeta/search.py`. The
+- `AlphaBetaAgent.choose_move(game)` uses the constructor's optional `time_limit`
+  in seconds, or the module's `MOVE_TIME_SECONDS` when omitted. The
   registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * 0.9`);
   a `from ... import` copy would not reach the search. With `time_limit=None` it is left
   unchanged, so it keeps the last value set in the process (5.0 only in a fresh one).
-  `play.py` uses `AlphaBetaAgent` directly with the 5.0 default.
+  `play.py` converts the chosen milliseconds to seconds and passes them to the constructor.
 - `save_csv` appends and writes the header only for a new file; use a fresh path per run.
 - `play_series` plays color-swapped pairs, so an odd `--games` plays one extra game.
 - `candidate_moves` (agents/base.py) is `nearby_moves` plus the center on an empty board.

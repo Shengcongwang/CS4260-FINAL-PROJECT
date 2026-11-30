@@ -1,4 +1,4 @@
-"""Find winning points and contiguous opponent threats in Gomoku.
+"""Find winning points and threats that can create a two-ended four.
 
 Alpha-beta-specific part of the old threats.py: search_moves ordering,
 symmetry pruning and open-three detection. Move generation and win checks
@@ -8,11 +8,12 @@ were split out into engine/moves.py. Used by agents/alphabeta/search.py.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import lru_cache
 
 import numpy as np
 
 from engine.game import DIRECTIONS, EMPTY, Gomoku
-from engine.moves import Move, _five_cell_windows, _move_layout, _nearby_indexes
+from engine.moves import Move, _five_cell_windows, _move_layout, _nearby_indexes, _winning_cells
 
 
 Run = tuple[int, tuple[Move, ...]]
@@ -127,23 +128,79 @@ def iter_runs(board: list[list[int]], player: int) -> Iterator[Run]:
                     yield _run_through(board, player, x, y, dx, dy)
 
 
+@lru_cache(maxsize=None)
+def _six_cell_windows(size: int) -> np.ndarray:
+    return np.asarray([
+        [(y + i * dy) * size + x + i * dx for i in range(6)]
+        for y in range(size)
+        for x in range(size)
+        for dx, dy in DIRECTIONS
+        if 0 <= x + 5 * dx < size and 0 <= y + 5 * dy < size
+    ], dtype=np.intp)
+
+
+def _forcing_three_moves(board: np.ndarray) -> Iterator[tuple[int, tuple[Move, ...], Move]]:
+    """Scan both colors for (player, blocking moves, extension) in each window."""
+    size = len(board)
+    windows = _six_cell_windows(size)
+    cells = board.ravel()[windows]
+    middle = cells[:, 1:-1]
+    sums = middle.sum(axis=1, dtype=np.int8)
+    # Empty ends and a middle sum of +/-3 imply three same-color stones and one gap.
+    matches = (cells[:, 0] == EMPTY) & (cells[:, -1] == EMPTY) & (np.abs(sums) == 3)
+    for indexes, inner, total in zip(windows[matches].tolist(), middle[matches].tolist(), sums[matches].tolist()):
+        gap_offset = inner.index(EMPTY) + 1
+        gap = indexes[gap_offset]
+        if gap_offset == 1:
+            blocks = (gap, indexes[-1])
+        elif gap_offset == 4:
+            blocks = (indexes[0], gap)
+        else:
+            blocks = (indexes[0], gap, indexes[-1])
+
+        yield (
+            total // 3,
+            tuple((index % size + 1, index // size + 1) for index in blocks),
+            (gap % size + 1, gap // size + 1),
+        )
+
+
 def iter_forcing_threes(
     board: list[list[int]], player: int
-) -> Iterator[tuple[tuple[Move, Move], tuple[Move, ...]]]:
-    """Yield (both ends, extending moves) for threes that can make a two-ended four."""
-    size = len(board)
-    for length, ends in iter_runs(board, player):
-        if length != 3 or len(ends) != 2:
-            continue
-        before, after = ends
-        # The two empty ends are four steps apart along the run's direction.
-        dx = (after[0] - before[0]) // 4
-        dy = (after[1] - before[1]) // 4
-        extensions = []
-        for (x, y), sign in ((before, -1), (after, 1)):
-            outer_x = x + sign * dx
-            outer_y = y + sign * dy
-            if 1 <= outer_x <= size and 1 <= outer_y <= size and board[outer_y - 1][outer_x - 1] == EMPTY:
-                extensions.append((x, y))
-        if extensions:
-            yield (before, after), tuple(extensions)
+) -> Iterator[tuple[tuple[Move, ...], tuple[Move, ...]]]:
+    """Yield (blocking moves, extending moves) grouped by forcing three."""
+    groups: dict[tuple[Move, ...], list[Move]] = {}
+    for owner, blocks, extension in _forcing_three_moves(np.asarray(board)):
+        if owner == player:
+            groups.setdefault(blocks, []).append(extension)
+    for blocks, extensions in groups.items():
+        yield blocks, tuple(sorted(extensions, key=blocks.index))
+
+
+def precheck_move(game: Gomoku, candidates: list[Move]) -> tuple[Move | None, str, set[Move]]:
+    """Return a forced move and reason, or any blocking moves to search."""
+    if game.move_count < 5:
+        return None, "", set()
+
+    player = game.current_player
+    size = game.size
+    if game.move_count >= 7:
+        windows = _five_cell_windows(size)
+        cells = game.board.ravel()[windows]
+        sums = cells.sum(axis=1, dtype=np.int8)
+        for owner, reason in ((player, "immediate win"), (-player, "block alive four")):
+            targets = _winning_cells(windows, cells, sums, owner)
+            if targets:
+                move = next((x, y) for x, y in candidates if (y - 1) * size + x - 1 in targets)
+                return move, reason, set()
+
+    extensions = set()
+    blocks = set()
+    for owner, defense, extension in _forcing_three_moves(game.board):
+        if owner == player:
+            extensions.add(extension)
+        else:
+            blocks.update(defense)
+    if extensions:
+        return next(move for move in candidates if move in extensions), "create open four", set()
+    return None, "", blocks

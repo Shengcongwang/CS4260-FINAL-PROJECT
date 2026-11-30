@@ -15,7 +15,7 @@ from agents.alphabeta.evaluation import RUN_POINTS
 from agents.alphabeta.search import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _SearchTimeout, _evaluate, _minimax
 from agents.alphabeta.tactics import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
 from engine.game import BLACK, WHITE, Gomoku
-from engine.moves import nearby_moves, winning_moves
+from engine.moves import _winning_cells, nearby_moves, winning_moves
 from experiments.rollouts import count_losses
 
 
@@ -77,6 +77,28 @@ class ThreatTests(unittest.TestCase):
             list(iter_forcing_threes(unblocked.board.tolist(), WHITE)),
             [(((2, 8), (6, 4)), ((2, 8), (6, 4)))],
         )
+
+    def test_both_gapped_three_shapes_report_gap_and_outer_ends_in_every_direction(self):
+        directions = ((1, 0), (0, 1), (1, 1), (1, -1))
+        for dx, dy in directions:
+            start_y = 8 if dy < 0 else 3
+            line = [(3 + i * dx, start_y + i * dy) for i in range(6)]
+            for gap_index in (2, 3):
+                with self.subTest(direction=(dx, dy), gap_index=gap_index):
+                    stones = [line[i] for i in range(1, 5) if i != gap_index]
+                    game = black_to_move(stones)
+                    [(blocks, extensions)] = list(iter_forcing_threes(game.board.tolist(), WHITE))
+                    self.assertEqual(blocks, (line[0], line[gap_index], line[5]))
+                    self.assertEqual(extensions, (line[gap_index],))
+
+    def test_gapped_three_cannot_force_an_open_four_with_an_obstructed_outer_end(self):
+        stones = [(3, 5), (4, 5), (6, 5)]
+        for blockers in ([(2, 5)], [(7, 5)], [(2, 5), (7, 5)]):
+            with self.subTest(blockers=blockers):
+                game = black_to_move(stones, blockers + FILLERS[:3 - len(blockers)])
+                self.assertEqual(list(iter_forcing_threes(game.board.tolist(), WHITE)), [])
+        edge = black_to_move([(1, 5), (2, 5), (4, 5)])
+        self.assertEqual(list(iter_forcing_threes(edge.board.tolist(), WHITE)), [])
 
 
 class AlphaBetaTests(unittest.TestCase):
@@ -261,13 +283,14 @@ class AlphaBetaTests(unittest.TestCase):
         agent = AlphaBetaAgent()
 
         with (
-            patch("agents.alphabeta.search.winning_moves", wraps=winning_moves) as scan,
-            patch("agents.alphabeta.search.iter_forcing_threes", side_effect=AssertionError("three check ran")),
+            patch("agents.alphabeta.tactics._winning_cells", wraps=_winning_cells) as scan,
+            patch("agents.alphabeta.tactics._forcing_three_moves", side_effect=AssertionError("three check ran")),
             patch("agents.alphabeta.search._minimax", side_effect=AssertionError("search ran")),
         ):
             move = agent.choose_move(game)
 
         scan.assert_called_once()
+        self.assertEqual(scan.call_args.args[-1], WHITE)
         self.assertEqual(move, (4, 7))
         game.play(*move)
         self.assertEqual(game.winner, WHITE)
@@ -299,6 +322,18 @@ class AlphaBetaTests(unittest.TestCase):
         self.assertEqual(agent.last_reason, "create open four")
         self.assertEqual(agent.last_nodes, 0)
 
+    def test_agent_fills_its_own_gapped_three_before_blocking_a_three(self):
+        game = black_to_move([(3, 8), (4, 8), (5, 8)], [(3, 5), (4, 5), (6, 5)])
+        agent = AlphaBetaAgent()
+
+        move = agent.choose_move(game)
+
+        self.assertEqual(move, (5, 5))
+        self.assertEqual(agent.last_reason, "create open four")
+        self.assertEqual(agent.last_nodes, 0)
+        game.play(*move)
+        self.assertCountEqual(winning_moves(game, BLACK), [(2, 5), (7, 5)])
+
     def test_agent_searches_both_ends_and_chooses_the_better_block(self):
         game = black_to_move([(3, 5), (4, 5), (5, 5)], [(2, 4), (2, 6), FILLERS[0]])
         agent = AlphaBetaAgent()
@@ -320,6 +355,29 @@ class AlphaBetaTests(unittest.TestCase):
             # (2, 5) blocks White and forms an alive three for Black.
             self.assertEqual(agent.choose_move(game), (2, 5))
         self.assertCountEqual(checked, [(2, 5), (6, 5)])
+        self.assertEqual(agent.last_reason, "block alive three (alpha-beta search)")
+
+    def test_agent_searches_the_gap_and_both_outer_ends_of_opponent_gapped_three(self):
+        game = black_to_move([(3, 5), (4, 5), (6, 5)], [(5, 4), (5, 6), FILLERS[0]])
+        agent = AlphaBetaAgent()
+        checked = []
+        now = 0.0
+
+        def evaluate_first_iteration(position, depth, alpha, beta, player, budget):
+            nonlocal now
+            if depth == 0:
+                checked.append(position.last_move)
+            else:
+                now = budget.deadline
+            return _minimax(position, depth, alpha, beta, player, budget)
+
+        with (
+            patch("agents.alphabeta.search.perf_counter", side_effect=lambda: now),
+            patch("agents.alphabeta.search._minimax", side_effect=evaluate_first_iteration),
+        ):
+            # The gap also makes a vertical alive three for Black.
+            self.assertEqual(agent.choose_move(game), (5, 5))
+        self.assertCountEqual(checked, [(2, 5), (5, 5), (7, 5)])
         self.assertEqual(agent.last_reason, "block alive three (alpha-beta search)")
 
     def test_search_finds_the_only_winning_move_five_plies_ahead(self):
