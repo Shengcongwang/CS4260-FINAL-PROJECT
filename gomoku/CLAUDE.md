@@ -18,6 +18,8 @@ alpha-beta algorithm and the CSV columns are described in README.md.
 Dependency rule: `engine/` imports nothing from `agents/`, `experiments/` or `utils/`.
 `agents/` imports `engine/` (and may use `utils/`), never `experiments/`. `experiments/`
 imports `engine/` only; agents are passed in as objects. The entry scripts wire it together.
+`analysis/` reads the results CSVs and imports nothing from `agents/` or `experiments/`;
+only `analysis/plots.py` needs matplotlib.
 
 Imports are absolute from the `gomoku/` root (`from engine.game import Gomoku`). Nothing is
 installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
@@ -39,7 +41,12 @@ installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
 | `experiments/match.py` | `play_game`, `play_series` (optional `move_log`), `score`, `save_csv`, `FIELDS`, `MOVE_FIELDS`, `SLACK` |
 | `experiments/rollouts.py` | `count_losses` (sampled tactical continuations) |
 | `utils/timing.py` | `Clock` per-move timer |
+| `experiments/sweep.py` | `run_sweep` (every pair of agents at every size and time limit; writes `games.csv`, `metadata.json`, optional `moves.csv`) |
+| `analysis/load.py` | `load_games` (reads `games.csv`, converts numbers and stats JSON) |
+| `analysis/metrics.py` | `summarize`, `wilson_interval`, `first_player_score`, `stat_names`, `format_table`, `save_summary` |
+| `analysis/plots.py` | `plot_scores`, `plot_stat` (matplotlib, one line per board size) |
 | `play.py`, `run_match.py` | Terminal game; batch matches with optional CSV output |
+| `run_sweep.py`, `analyze.py` | Full experiment grid into a results folder; table and plots from that folder |
 
 ## Conventions
 
@@ -86,13 +93,16 @@ python3 -m unittest discover -s tests       # all tests
 python3 play.py [--agent white|black [--time-ms MS]]
 python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv]
                         [--moves-out M.csv] [--quiet]
+python3 run_sweep.py --out results/NAME [--agents A B ...] [--sizes 9 15] [--times 0.05 0.2 0.5]
+                     [--games N] [--seed N] [--moves] [--quiet]
+python3 analyze.py results/NAME [--no-plots]
 ```
 
 ## Gotchas
 
 - `AlphaBetaAgent.choose_move(game)` uses the constructor's optional `time_limit`
   in seconds, or the module's `MOVE_TIME_SECONDS` when omitted. The
-  registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * 0.9`);
+  registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * TIME_MARGIN`, 0.9; the `MCTS` wrapper applies the same margin);
   a `from ... import` copy would not reach the search. With `time_limit=None` it is left
   unchanged, so it keeps the last value set in the process (5.0 only in a fresh one).
   `play.py` converts the chosen milliseconds to seconds and passes them to the constructor.

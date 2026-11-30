@@ -47,11 +47,13 @@ restriction applies to the agent's search candidates.
 
 - `play.py`: interactive board-size selection and human or agent turns.
 - `run_match.py`: command-line script for running a series of games.
+- `run_sweep.py`, `experiments/sweep.py`: run every matchup over a grid of board sizes and time limits.
+- `analyze.py`, `analysis/`: results table, confidence intervals and plots from the results CSVs.
 - `engine/game.py`: NumPy board, move validation, turn tracking, win/draw checks, and rendering.
 - `engine/moves.py`: candidate moves near existing stones and immediate-win detection, including gaps.
 - `agents/base.py`: the interface every agent follows, plus `candidate_moves`.
 - `agents/baselines.py`: the random and greedy baselines.
-- `agents/registry.py`: the alpha-beta wrapper and the `AGENTS` dict used by `run_match.py`.
+- `agents/registry.py`: the alpha-beta and MCTS wrappers and the `AGENTS` dict used by `run_match.py`.
 - `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a configurable move budget.
 - `agents/alphabeta/evaluation.py`: packed-bit scoring of contiguous stone runs.
 - `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, and detection of contiguous threats.
@@ -171,6 +173,28 @@ by more than 0.05 s loses the game (`reason = timeout`), and so does an
 illegal move. Moves that go over by less than that are counted in the
 `*_overtime` columns. Without `--time` there is no limit.
 
+### Running the full experiment
+
+`run_sweep.py` plays every pair of agents at every board size and time limit
+and puts everything in one folder. `analyze.py` turns that folder into the
+results table and the figures.
+
+```
+python run_sweep.py --agents alphabeta greedy random --sizes 9 15 --times 0.05 0.2 0.5 --games 60 --out results/sweep1
+python analyze.py results/sweep1
+```
+
+- `--games 60` is one pass over the 30 openings with both colors, per pair per setting.
+- The folder gets `games.csv`, `metadata.json` (the grid, code version and machine)
+  and `moves.csv` if `--moves` is given. It has to be a new folder each run.
+- Games run one at a time on purpose. Running them in parallel would make the
+  agents share the CPU and the time limits would no longer mean the same thing.
+- `analyze.py` prints one line per (board, time limit, agent, opponent) with wins,
+  draws, losses, the score and its 95% confidence interval (Wilson interval, a
+  draw counts as half a win), forfeits and the agent's average search stats. It
+  saves the same table as `summary.csv`, one `score_A_vs_B.png` per pair and one
+  plot per search stat. The plots need matplotlib.
+
 ### Adding an agent
 
 Subclass `Agent` from `agents/base.py` and add it to the `AGENTS` dict in
@@ -210,6 +234,12 @@ class MyAgent(Agent):
 `alphabeta` is the agent in `agents/alphabeta/search.py` wrapped in this interface. The
 wrapper sets its move budget to 90% of the time limit (5 s if there is no
 limit) and reports its search depth, nodes and cache hits.
+`mcts` is the agent in `agents/mcts.py`, wrapped the same way so that both
+search agents think for the same 90% of the time limit (`TIME_MARGIN` in
+`agents/registry.py`).
+
+`run_final.sh 9` and `run_final.sh 15` run the experiment used in the report
+(0.2 s, 1 s, 2 s and 5 s per move, plus the baselines) into `results/final/`.
 
 ## Tests
 
