@@ -1,20 +1,22 @@
-"""Monte Carlo Tree Search with tactical prechecks, UCT, and random rollouts."""
+"""Monte Carlo Tree Search with tactical move ordering and short rollouts."""
 
 from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
 from functools import lru_cache
-from math import log, sqrt
+from math import isqrt, log, sqrt
 
-from agents.alphabeta.tactics import precheck_move
+from agents.alphabeta.evaluation import evaluate
+from agents.alphabeta.tactics import precheck_move, search_moves, symmetric_representatives
 from agents.base import Agent, candidate_moves
-from engine.game import Gomoku
-from engine.moves import Move
+from engine.game import BLACK, Gomoku
+from engine.moves import Move, winning_moves
 from utils.timing import Clock
 
 
 DEFAULT_TIME_LIMIT_SECONDS = 5.0
+ROLLOUT_PLIES = 6
 
 
 @lru_cache(maxsize=None)
@@ -38,25 +40,34 @@ def _rollout_layout(size: int) -> tuple[dict[Move, frozenset[Move]], dict[Move, 
 class _Node:
     move: Move | None
     player_just_moved: int
-    untried_moves: list[Move]
+    untried_moves: list[Move] | None = None
     children: list[_Node] = field(default_factory=list)
     visits: int = 0
     total_score: float = 0.0
 
-    def record_result(self, result: int) -> None:
-        """Record a Black-relative game result from this node's perspective."""
+    def record_result(self, result: float) -> None:
+        """Record Black's utility on [-1, 1] from this node's perspective."""
         self.visits += 1
-        self.total_score += 0.5 if result == 0 else float(result == self.player_just_moved)
+        self.total_score += (1 + result * self.player_just_moved) / 2
 
 
 def _select_child(node: _Node) -> _Node:
     """Use UCT to select a tried move from the current player's perspective."""
-    exploration = 2 * log(node.visits)
+    exploration = log(node.visits)
 
     def priority(child: _Node) -> float:
         return child.total_score / child.visits + sqrt(exploration / child.visits)
 
     return max(node.children, key=priority)
+
+
+def _search_replies(position: Gomoku) -> list[Move]:
+    """Rank replies and respect forced tactics throughout the tree."""
+    moves = search_moves(position)
+    move, _, blocks = precheck_move(position, moves)
+    if move is not None:
+        return [move]
+    return [move for move in moves if move in blocks] if blocks else moves
 
 
 class MCTSAgent(Agent):
@@ -90,11 +101,14 @@ class MCTSAgent(Agent):
             self.last_reason = reason
             return move
 
+        moves = search_moves(game)
         if blocks:
             moves = [move for move in moves if move in blocks]
+        else:
+            moves = symmetric_representatives(game, moves)
 
         # The root represents the position left by the previous player.
-        root = _Node(None, -game.current_player, moves)
+        root = _Node(None, -game.current_player, list(reversed(moves)))
         while self.simulation_limit is None or root.visits < self.simulation_limit:
             if self._simulate_once(game, root, clock) is None:
                 break
@@ -102,10 +116,10 @@ class MCTSAgent(Agent):
         self.last_stats["simulations"] = root.visits
         if root.children:
             reason = "mcts search"
-            move = max(root.children, key=lambda child: child.visits).move
+            move = max(root.children, key=lambda child: (child.visits, child.total_score / child.visits)).move
         else:
-            reason = "random fallback"
-            move = self.rng.choice(moves)
+            reason = "ranked fallback"
+            move = moves[0]
 
         self.last_reason = f"block alive three ({reason})" if blocks else reason
         return move
@@ -117,20 +131,25 @@ class MCTSAgent(Agent):
         position = game.copy()
         node = root
         path = [root]
-        while not position.game_over and not node.untried_moves:
+        while not position.game_over:
             if clock.expired():
                 return None
+            # Rank replies only when the search revisits this position.
+            if node.untried_moves is None:
+                node.untried_moves = list(reversed(_search_replies(position)))
+            # Explore the highest-ranked moves first and widen as visits accumulate.
+            if node.untried_moves and len(node.children) < 4 + isqrt(node.visits):
+                break
             node = _select_child(node)
             position.play(*node.move)
             path.append(node)
 
         child = None
         if not position.game_over:
-            index = self.rng.randrange(len(node.untried_moves))
-            move = node.untried_moves[index]
+            move = node.untried_moves[-1]
             mover = position.current_player
             position.play(*move)
-            child = _Node(move, mover, candidate_moves(position))
+            child = _Node(move, mover)
 
         result = self._rollout(position, clock)
         if result is None:
@@ -138,15 +157,15 @@ class MCTSAgent(Agent):
 
         # Commit the expansion only after a rollout produces a real result.
         if child is not None:
-            node.untried_moves.pop(index)
+            node.untried_moves.pop()
             node.children.append(child)
             path.append(child)
         for visited in path:
             visited.record_result(result)
         return path[-1]
 
-    def _rollout(self, position: Gomoku, clock: Clock) -> int | None:
-        """Play random nearby moves to a terminal result, or stop on timeout."""
+    def _rollout(self, position: Gomoku, clock: Clock) -> float | None:
+        """Simulate tactical replies and evaluate any unfinished position."""
         if clock.expired():
             return None
         if position.game_over:
@@ -157,12 +176,32 @@ class MCTSAgent(Agent):
         occupied_y, occupied_x = position.board.nonzero()
         discovered.update((x + 1, y + 1) for x, y in zip(occupied_x.tolist(), occupied_y.tolist()))
         neighborhoods, move_ranks = _rollout_layout(position.size)
+        plies = 0
         while not clock.expired():
-            move = self.rng.choice(moves)
+            move, reason, blocks = precheck_move(position, moves)
+            if reason in ("immediate win", "create open four"):
+                # A two-ended four survives any single block after the win checks.
+                return None if clock.expired() else position.current_player
+            if reason == "block alive four" and len(winning_moves(position, -position.current_player, moves)) > 1:
+                return None if clock.expired() else -position.current_player
+
+            if plies == ROLLOUT_PLIES:
+                # Resolve a forced block before scoring the resulting position.
+                if move is not None:
+                    position.play(*move)
+                if position.game_over:
+                    return None if clock.expired() else position.result
+                score = evaluate(position, BLACK)
+                # Reserve +/-1 for positions whose winner is known.
+                return None if clock.expired() else 0.9 * score / (100 + abs(score))
+
+            if move is None:
+                move = self.rng.choice([reply for reply in moves if reply in blocks] if blocks else moves)
             position.play(*move)
             if position.game_over:
                 return None if clock.expired() else position.result
             moves.remove(move)
+            plies += 1
 
             # Only the new stone can expose empty cells beyond the current candidates.
             new_moves = neighborhoods[move] - discovered

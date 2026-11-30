@@ -136,7 +136,7 @@ def _six_cell_windows(size: int) -> np.ndarray:
         for x in range(size)
         for dx, dy in DIRECTIONS
         if 0 <= x + 5 * dx < size and 0 <= y + 5 * dy < size
-    ], dtype=np.intp)
+    ], dtype=np.intp).reshape(-1, 6)
 
 
 def _forcing_three_moves(board: np.ndarray) -> Iterator[tuple[int, tuple[Move, ...], Move]]:
@@ -145,12 +145,14 @@ def _forcing_three_moves(board: np.ndarray) -> Iterator[tuple[int, tuple[Move, .
     windows = _six_cell_windows(size)
     cells = board.ravel()[windows]
     middle = cells[:, 1:-1]
-    sums = middle.sum(axis=1, dtype=np.int8)
+    sums = middle[:, 0] + middle[:, 1] + middle[:, 2] + middle[:, 3]
     # Empty ends and a middle sum of +/-3 imply three same-color stones and one gap.
     matches = (cells[:, 0] == EMPTY) & (cells[:, -1] == EMPTY) & (np.abs(sums) == 3)
-    for indexes, inner, total in zip(windows[matches].tolist(), middle[matches].tolist(), sums[matches].tolist()):
-        gap_offset = inner.index(EMPTY) + 1
+    for match in matches.nonzero()[0].tolist():
+        indexes = windows[match].tolist()
+        gap_offset = middle[match].tolist().index(EMPTY) + 1
         gap = indexes[gap_offset]
+        # Keep the two adjacent defenses for a contiguous three.
         if gap_offset == 1:
             blocks = (gap, indexes[-1])
         elif gap_offset == 4:
@@ -159,7 +161,7 @@ def _forcing_three_moves(board: np.ndarray) -> Iterator[tuple[int, tuple[Move, .
             blocks = (indexes[0], gap, indexes[-1])
 
         yield (
-            total // 3,
+            int(sums[match]) // 3,
             tuple((index % size + 1, index // size + 1) for index in blocks),
             (gap % size + 1, gap // size + 1),
         )
@@ -178,7 +180,8 @@ def iter_forcing_threes(
 
 
 def precheck_move(game: Gomoku, candidates: list[Move]) -> tuple[Move | None, str, set[Move]]:
-    """Return a forced move and reason, or any blocking moves to search."""
+    """From all nearby candidates, return a forced move and reason or blocking options."""
+    # Black can first have three stones after five moves and four after seven.
     if game.move_count < 5:
         return None, "", set()
 

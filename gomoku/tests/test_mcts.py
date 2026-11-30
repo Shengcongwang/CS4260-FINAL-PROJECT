@@ -13,8 +13,11 @@ from engine.game import BLACK, WHITE, Gomoku
 from utils.timing import Clock
 
 
-def _black_to_move(black_moves, white_moves):
-    game = Gomoku(9)
+FORK_STONES = ((4, 6), (5, 6), (7, 6), (6, 4), (6, 5), (6, 7))
+
+
+def _black_to_move(black_moves, white_moves, *, size=9):
+    game = Gomoku(size)
     for black, white in zip(black_moves, white_moves):
         game.play(*black)
         game.play(*white)
@@ -77,7 +80,7 @@ class MCTSTacticalTests(unittest.TestCase):
         self.assertEqual(agent.last_stats["simulations"], 2)
 
         self.assertIn(agent.choose_move(game, time_limit=0), blocks)
-        self.assertEqual(agent.last_reason, "block alive three (random fallback)")
+        self.assertEqual(agent.last_reason, "block alive three (ranked fallback)")
         self.assertEqual(agent.last_stats["simulations"], 0)
 
     def test_fills_own_gapped_three_to_create_two_ended_four(self):
@@ -124,6 +127,39 @@ class MCTSTacticalTests(unittest.TestCase):
                 self.assertCountEqual(root.untried_moves + explored, candidate_moves(game))
                 self.assertEqual(agent.last_reason, "mcts search")
 
+    def test_search_plays_the_fork_that_creates_two_winning_moves(self):
+        # White blocks one end of each line, so filling the shared gap does not make an open four.
+        white_stones = [(3, 6), (6, 3), (2, 2), (10, 2), (2, 10), (10, 10)]
+        game = _black_to_move(FORK_STONES, white_stones, size=11)
+        agent = MCTSAgent(simulation_limit=16)
+        agent.start_game(42)
+
+        with patch.object(agent, "_simulate_once", wraps=agent._simulate_once) as simulate:
+            self.assertEqual(agent.choose_move(game), (6, 6))
+
+        root = simulate.call_args.args[1]
+        fork = next(child for child in root.children if child.move == (6, 6))
+        self.assertGreater(fork.visits, 1)
+        self.assertEqual(fork.total_score, fork.visits)
+        self.assertEqual(agent.last_reason, "mcts search")
+
+    def test_search_defends_two_gapped_threes_by_filling_their_shared_gap(self):
+        game = _black_to_move(FORK_STONES[:-1], [(2, 2), (10, 2), (2, 10), (10, 10), (8, 9)], size=11)
+        game.play(*FORK_STONES[-1])
+        agent = MCTSAgent(simulation_limit=16)
+        agent.start_game(42)
+
+        with patch.object(agent, "_simulate_once", wraps=agent._simulate_once) as simulate:
+            self.assertEqual(agent.choose_move(game), (6, 6))
+
+        root = simulate.call_args.args[1]
+        blocks = [(6, 6), (3, 6), (6, 3), (8, 6), (6, 8)]
+        self.assertCountEqual([child.move for child in root.children], blocks)
+        for child in root.children:
+            if child.move != (6, 6):
+                self.assertEqual(child.total_score, 0)
+        self.assertEqual(agent.last_reason, "block alive three (mcts search)")
+
 
 class MCTSTests(unittest.TestCase):
     def test_rollout_keeps_candidates_in_order_as_the_neighborhood_grows(self):
@@ -146,11 +182,16 @@ class MCTSTests(unittest.TestCase):
                         return move
                     return choose(moves)
 
-                with patch.object(agent.rng, "choice", side_effect=check_candidates):
+                with (
+                    patch("agents.mcts.ROLLOUT_PLIES", 3),
+                    patch.object(agent.rng, "choice", side_effect=check_candidates),
+                ):
                     result = agent._rollout(position, Clock())
 
-                self.assertTrue(position.game_over)
-                self.assertEqual(result, position.result)
+                self.assertFalse(position.game_over)
+                self.assertEqual(position.move_count, 4)
+                self.assertIsNotNone(result)
+                self.assertLess(abs(result), 1)
                 self.assertLess(candidate_counts[0], candidate_counts[1])
                 self.assertLess(candidate_counts[1], candidate_counts[2])
 
@@ -164,9 +205,8 @@ class MCTSTests(unittest.TestCase):
         agent = MCTSAgent()
         root = _Node(None, BLACK, [(6, 5)])
 
-        # White expands at (6, 5), then Black completes its row during rollout.
-        with patch.object(agent.rng, "choice", return_value=(5, 5)):
-            child = agent._simulate_once(game, root, Clock())
+        # White expands at (6, 5), leaving Black an immediate win at (5, 5).
+        child = agent._simulate_once(game, root, Clock())
 
         self.assertIsNotNone(child)
         self.assertEqual(root.children, [child])
@@ -178,17 +218,20 @@ class MCTSTests(unittest.TestCase):
         self.assertEqual(game.board.tobytes(), before)
         self.assertEqual(game.current_player, WHITE)
 
-    def test_draw_gives_both_players_half_a_point(self):
+    def test_draw_and_cutoff_scores_use_both_players_perspectives(self):
         game = Gomoku(9)
         game.play(5, 5)
         agent = MCTSAgent()
-        root = _Node(None, BLACK, [(5, 6)])
-        with patch.object(agent, "_rollout", return_value=0):
-            child = agent._simulate_once(game, root, Clock())
 
-        self.assertIsNotNone(child)
-        self.assertEqual((root.visits, root.total_score), (1, 0.5))
-        self.assertEqual((child.visits, child.total_score), (1, 0.5))
+        for result, black_score, white_score in ((0, 0.5, 0.5), (0.5, 0.75, 0.25), (-0.5, 0.25, 0.75)):
+            with self.subTest(result=result):
+                root = _Node(None, BLACK, [(5, 6)])
+                with patch.object(agent, "_rollout", return_value=result):
+                    child = agent._simulate_once(game, root, Clock())
+
+                self.assertIsNotNone(child)
+                self.assertEqual((root.visits, root.total_score), (1, black_score))
+                self.assertEqual((child.visits, child.total_score), (1, white_score))
 
     def test_timeout_during_rollout_leaves_root_unchanged(self):
         game = Gomoku(9)
