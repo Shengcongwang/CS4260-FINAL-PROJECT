@@ -3,13 +3,16 @@
 import sys
 import unittest
 from pathlib import Path
+from random import Random
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from agents.alphabeta.tactics import precheck_move
 from agents.base import candidate_moves
-from agents.mcts import MCTSAgent, _Node, _select_child
+from agents.mcts import MCTSAgent, _Node, _rollout_tactics, _select_child
 from engine.game import BLACK, WHITE, Gomoku
+from engine.moves import winning_moves
 from utils.timing import Clock
 
 
@@ -25,6 +28,43 @@ def _black_to_move(black_moves, white_moves, *, size=9):
 
 
 class MCTSTacticalTests(unittest.TestCase):
+    def test_rollout_tactics_matches_shared_precheck(self):
+        def check(position):
+            candidates = candidate_moves(position)
+            move, reason, blocks = precheck_move(position, candidates)
+            player = position.current_player
+            if reason in ("immediate win", "create open four"):
+                expected = (player, None, set())
+            elif reason == "block alive four":
+                wins = winning_moves(position, -player, candidates)
+                expected = (-player, None, set()) if len(wins) > 1 else (None, move, set())
+            else:
+                expected = (None, None, blocks)
+            self.assertEqual(_rollout_tactics(position), expected, position.board)
+
+        gapped_three = [(2, 5), (3, 5), (5, 5)]
+        gapped_four = [(2, 2), (3, 2), (5, 2), (6, 2)]
+        open_four = [(3, 7), (4, 7), (5, 7), (6, 7)]
+        fillers = [(9, 1), (9, 3), (8, 9), (9, 9)]
+        for black, white in (
+            (gapped_three, fillers),
+            (fillers, gapped_three),
+            (gapped_four, open_four),
+            (fillers, gapped_four),
+            (fillers, open_four),
+        ):
+            check(_black_to_move(black, white))
+
+        rng = Random(68257)
+        for size in (9, 11, 15):
+            for _ in range(16):
+                position = Gomoku(size)
+                for _ in range(2 * size):
+                    position.play(*rng.choice(candidate_moves(position)))
+                    if position.game_over:
+                        break
+                    check(position)
+
     def test_immediate_gapped_win_takes_priority_over_the_opponents_win(self):
         game = _black_to_move(
             [(2, 2), (3, 2), (5, 2), (6, 2)],
@@ -139,9 +179,11 @@ class MCTSTacticalTests(unittest.TestCase):
 
         root = simulate.call_args.args[1]
         fork = next(child for child in root.children if child.move == (6, 6))
-        self.assertGreater(fork.visits, 1)
+        self.assertEqual(fork.proven_result, BLACK)
+        self.assertEqual(fork.visits, 1)
         self.assertEqual(fork.total_score, fork.visits)
-        self.assertEqual(agent.last_reason, "mcts search")
+        self.assertEqual(agent.last_stats["simulations"], 1)
+        self.assertEqual(agent.last_reason, "proven win (mcts search)")
 
     def test_search_defends_two_gapped_threes_by_filling_their_shared_gap(self):
         game = _black_to_move(FORK_STONES[:-1], [(2, 2), (10, 2), (2, 10), (10, 10), (8, 9)], size=11)
@@ -162,6 +204,23 @@ class MCTSTacticalTests(unittest.TestCase):
 
 
 class MCTSTests(unittest.TestCase):
+    def test_rollout_final_nonwinning_move_matches_engine_draw(self):
+        black_moves, white_moves = [], []
+        for y in range(9):
+            for x in range(9):
+                stones = black_moves if (x + 2 * y) % 4 < 2 else white_moves
+                stones.append((x + 1, y + 1))
+        position = _black_to_move(black_moves, white_moves)
+        expected = position.copy()
+        expected.play(*black_moves[-1])
+
+        self.assertEqual(MCTSAgent()._rollout(position, Clock()), 0)
+        self.assertTrue(position.is_draw)
+        self.assertEqual(position.board.tobytes(), expected.board.tobytes())
+        self.assertEqual(position.last_move, expected.last_move)
+        self.assertEqual(position.move_count, expected.move_count)
+        self.assertEqual(position.current_player, expected.current_player)
+
     def test_rollout_keeps_candidates_in_order_as_the_neighborhood_grows(self):
         for size in (9, 11, 15):
             with self.subTest(size=size):
@@ -215,8 +274,26 @@ class MCTSTests(unittest.TestCase):
         self.assertEqual(child.player_just_moved, WHITE)
         self.assertEqual((root.visits, root.total_score), (1, 1.0))
         self.assertEqual((child.visits, child.total_score), (1, 0.0))
+        self.assertEqual(child.proven_result, BLACK)
         self.assertEqual(game.board.tobytes(), before)
         self.assertEqual(game.current_player, WHITE)
+
+        with patch.object(agent, "_rollout", side_effect=AssertionError("replaying a proven branch")):
+            self.assertIs(agent._simulate_once(game, root, Clock()), child)
+        self.assertEqual((child.visits, child.total_score), (2, 0.0))
+
+    def test_rollout_win_after_a_random_reply_is_only_a_sample(self):
+        game = Gomoku(9)
+        game.play(5, 5)
+        agent = MCTSAgent()
+        root = _Node(None, BLACK, [(5, 6)])
+
+        with patch("agents.mcts._rollout_tactics", side_effect=[(None, None, set()), (WHITE, None, set())]):
+            child = agent._simulate_once(game, root, Clock())
+
+        self.assertEqual((child.visits, child.total_score), (1, 1.0))
+        self.assertIsNone(child.proven_result)
+        self.assertIsNone(root.proven_move)
 
     def test_draw_and_cutoff_scores_use_both_players_perspectives(self):
         game = Gomoku(9)
@@ -257,6 +334,26 @@ class MCTSTests(unittest.TestCase):
         self.assertEqual(agent.last_stats["simulations"], 1)
         self.assertIn(agent.choose_move(game, time_limit=0), candidate_moves(game))
         self.assertEqual(agent.last_stats["simulations"], 0)
+        self.assertEqual(game.move_count, 1)
+
+    def test_revisiting_a_node_reuses_its_board_without_mutating_it(self):
+        game = Gomoku(9)
+        game.play(5, 5)
+        root = _Node(None, BLACK, [(5, 6)])
+        agent = MCTSAgent()
+
+        child = agent._simulate_once(game, root, Clock())
+        self.assertIsNone(child.snapshot)
+        agent._simulate_once(game, root, Clock())
+        snapshot = child.snapshot
+        agent._simulate_once(game, root, Clock())
+
+        expected = game.copy()
+        expected.play(5, 6)
+        self.assertIs(child.snapshot, snapshot)
+        self.assertEqual(snapshot.move_count, expected.move_count)
+        self.assertEqual(snapshot.last_move, expected.last_move)
+        self.assertEqual(snapshot.board.tobytes(), expected.board.tobytes())
         self.assertEqual(game.move_count, 1)
 
     def test_uct_explores_a_less_visited_move(self):
