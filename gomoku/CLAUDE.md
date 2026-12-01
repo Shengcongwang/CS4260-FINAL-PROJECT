@@ -36,7 +36,7 @@ installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
 | `agents/registry.py` | `AlphaBeta` wrapper, `AGENTS` name -> class dict, `make_agent(name)` |
 | `agents/alphabeta/search.py` | `AlphaBetaAgent`, `_minimax`, `MOVE_TIME_SECONDS`, `WIN_SCORE`, per-turn transposition table |
 | `agents/alphabeta/evaluation.py` | `evaluate`, `RUN_POINTS` (bit-mask scoring of contiguous runs) |
-| `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes` |
+| `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes`, `precheck_move` (root), `tactical_scan` (fast bit scan shared by `_minimax` and the MCTS rollouts) |
 | `experiments/openings.py` | `OPENINGS` (offsets from the center), `opening_moves` |
 | `experiments/match.py` | `play_game`, `play_series` (optional `move_log`), `score`, `save_csv`, `FIELDS`, `MOVE_FIELDS`, `SLACK` |
 | `experiments/rollouts.py` | `count_losses` (sampled tactical continuations) |
@@ -113,6 +113,11 @@ python3 analyze.py results/NAME [--no-plots]
   kept separate; merging them could change baseline results.
 - `agents/alphabeta/tactics.py` imports private helpers (`_move_layout`,
   `_nearby_indexes`, `_five_cell_windows`) from `engine/moves.py`.
+- `tactical_scan(position)` returns `(winner, forced_move, blocks)`. `_minimax` calls it at
+  every interior node (not at depth-0 leaves, which measured no stronger): a winner returns `+/-WIN_SCORE` without expanding,
+  a forced move or block set replaces the move list. `agents/mcts.py` imports it as
+  `_rollout_tactics`; alpha-beta must never import from `agents/mcts.py`. The scan reads
+  `board.data`, so the board must stay a C-contiguous `int8` array with a true `move_count`.
 - `experiments/rollouts.py` is used only by `tests/test_alphabeta.py`; `utils/timing.Clock`
   is not used by any built-in agent. `results/` is not in `.gitignore`.
 - Keep `tests/` flat. Under `discover -s tests`, a `tests/agents/` package would be

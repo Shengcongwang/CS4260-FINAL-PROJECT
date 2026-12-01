@@ -12,7 +12,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from engine.game import DIRECTIONS, EMPTY, Gomoku
+from engine.game import BLACK, DIRECTIONS, EMPTY, Gomoku
 from engine.moves import Move, _five_cell_windows, _move_layout, _nearby_indexes, _winning_cells
 
 
@@ -207,3 +207,103 @@ def precheck_move(game: Gomoku, candidates: list[Move]) -> tuple[Move | None, st
     if extensions:
         return next(move for move in candidates if move in extensions), "create open four", set()
     return None, "", blocks
+
+
+@lru_cache(maxsize=None)
+def _scan_axes(size: int) -> tuple[int, tuple[tuple[int, int, int], ...]]:
+    """Use two bits per board byte and cache where five- and six-cell lines start."""
+    low_bits = int.from_bytes(b"\x01" * (size * size), "little")
+    axes = []
+    for dx, dy in DIRECTIONS:
+        if dy < 0:
+            dx, dy = -dx, -dy
+        masks = tuple(
+            int.from_bytes(bytes(
+                3 if 0 <= x + length * dx < size and 0 <= y + length * dy < size else 0
+                for y in range(size)
+                for x in range(size)
+            ), "little")
+            for length in (4, 5)
+        )
+        axes.append((8 * (dy * size + dx), *masks))
+    return low_bits, tuple(axes)
+
+
+def _move_from_bit(bit: int, size: int) -> Move:
+    index = (bit.bit_length() - 1) // 8
+    return index % size + 1, index // size + 1
+
+
+def tactical_scan(position: Gomoku) -> tuple[int | None, Move | None, set[Move]]:
+    """Return a proven winner, a required block, or blocks against forcing threes."""
+    if position.move_count < 5:
+        return None, None, set()
+
+    low_bits, axes = _scan_axes(position.size)
+    raw = int.from_bytes(position.board.data, "little")
+    occupied = raw & low_bits
+    white = raw & (low_bits << 1)
+    stones = (occupied ^ (white >> 1)) | white
+    empty = low_bits ^ occupied
+    empty |= empty << 1
+    player = position.current_player
+    friendly_bits = low_bits if player == BLACK else low_bits << 1
+    wins = blocks = 0
+    open_four = False
+
+    for step, five_starts, six_starts in axes:
+        first = stones >> step
+        left_pair = stones & first
+        if not left_pair:
+            continue
+        second, third, fourth = stones >> (2 * step), stones >> (3 * step), stones >> (4 * step)
+        middle_pair = first & second
+        right_pair = third & fourth
+
+        if position.move_count >= 7:
+            # The other four slots must all hold stones of the same color.
+            targets = (
+                (five_starts & middle_pair & right_pair)
+                | ((five_starts & stones & second & right_pair) << step)
+                | ((five_starts & left_pair & right_pair) << (2 * step))
+                | ((five_starts & left_pair & second & fourth) << (3 * step))
+                | ((five_starts & left_pair & second & third) << (4 * step))
+            )
+            wins |= targets & empty
+            if wins & friendly_bits:
+                return player, None, set()
+
+        if wins or open_four:
+            continue
+        ends = six_starts & empty & (empty >> (5 * step))
+        gap_one = ends & second & right_pair & (empty >> step)
+        gap_two = ends & first & right_pair & (empty >> (2 * step))
+        gap_three = ends & middle_pair & fourth & (empty >> (3 * step))
+        gap_four = ends & middle_pair & third & (empty >> (4 * step))
+        open_four = bool((gap_one | gap_two | gap_three | gap_four) & friendly_bits)
+        if open_four:
+            continue
+
+        # An internal gap can be blocked at the gap or either outer end.
+        blocks |= (
+            (gap_one << step)
+            | (gap_two << (2 * step))
+            | (gap_three << (3 * step))
+            | (gap_four << (4 * step))
+            | (gap_two | gap_three | gap_four)
+            | ((gap_one | gap_two | gap_three) << (5 * step))
+        )
+
+    if wins:
+        if wins & (wins - 1):
+            return -player, None, set()
+        return None, _move_from_bit(wins, position.size), set()
+    if open_four:
+        return player, None, set()
+
+    replies = set()
+    while blocks:
+        bit = blocks & -blocks
+        replies.add(_move_from_bit(bit, position.size))
+        blocks ^= bit
+    return None, None, replies

@@ -13,7 +13,7 @@ from time import perf_counter
 from typing import NamedTuple
 
 from agents.alphabeta.evaluation import evaluate as _evaluate
-from agents.alphabeta.tactics import precheck_move, search_moves, symmetric_representatives
+from agents.alphabeta.tactics import precheck_move, search_moves, symmetric_representatives, tactical_scan
 from engine.game import Gomoku
 from engine.moves import Move, nearby_moves
 
@@ -78,11 +78,22 @@ def _minimax(
             budget.table[key] = _SearchEntry(depth, score, EXACT)
         return score
 
+    # A proven win needs no search and holds at every depth, so it is not stored.
+    winner, forced_move, blocks = tactical_scan(game)
+    if winner is not None:
+        return winner * player * WIN_SCORE
+
     start_alpha, start_beta = alpha, beta
     maximizing = game.current_player == player
     best = -inf if maximizing else inf
     best_move = None
-    moves = search_moves(game)
+    # The restriction depends only on the board, so cached entries stay valid.
+    if forced_move is not None:
+        moves = [forced_move]
+    else:
+        moves = search_moves(game)
+        if blocks:
+            moves = [move for move in moves if move in blocks] or moves
     if entry is not None and entry.move is not None and entry.move in moves:
         moves.remove(entry.move)
         moves.insert(0, entry.move)

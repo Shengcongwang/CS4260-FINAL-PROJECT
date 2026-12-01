@@ -56,7 +56,7 @@ restriction applies to the agent's search candidates.
 - `agents/registry.py`: the alpha-beta and MCTS wrappers and the `AGENTS` dict used by `run_match.py`.
 - `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a configurable move budget.
 - `agents/alphabeta/evaluation.py`: packed-bit scoring of contiguous stone runs.
-- `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, and detection of contiguous threats.
+- `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, detection of contiguous threats, and the fast tactics scan shared by alpha-beta and MCTS.
 - `experiments/openings.py`: fixed opening positions used in the experiments.
 - `experiments/match.py`: plays games between two agents, enforces the time limit, writes results to CSV.
 - `experiments/rollouts.py`: standalone helper for experiments with sampled continuations.
@@ -88,6 +88,15 @@ including diagonals. Immediate wins and blocks go first, followed by moves
 near promising lines. Alpha-beta pruning can skip replies that cannot change
 the result. On timeout the agent uses the best move from the last completed
 depth, or its first ranked move if no depth completed.
+
+Every position inside the search, except those at the current depth limit, gets the same checks from a fast bit scan
+(`tactical_scan`, also used by the MCTS rollouts). If the side to move can make
+five, or can make a four with both ends open while the opponent has no winning
+cell, or if the opponent has two winning cells, the position is scored as a win
+or loss without searching further. If the opponent has exactly one winning cell,
+only that block is searched. If the opponent has a three as in step 4, only its
+blocking squares are searched. The first three are proofs; the last is the same
+rule of thumb as step 4 and can miss a counterattack with fours.
 
 In ordinary search, if rotating or reflecting the entire board leaves it
 identical, the agent searches one representative per group of equivalent first
