@@ -53,6 +53,31 @@ class OpeningTests(unittest.TestCase):
                     game.play(*move)
                 self.assertFalse(game.game_over)
 
+    def test_thirty_openings_all_different(self):
+        # no two openings may be the same position after rotating or mirroring
+        def variants(stones):
+            for flip in (False, True):
+                for turns in range(4):
+                    out = []
+                    for (dx, dy), color in stones:
+                        if flip:
+                            dx = -dx
+                        for _ in range(turns):
+                            dx, dy = -dy, dx
+                        out.append((dx, dy, color))
+                    yield tuple(sorted(out))
+
+        self.assertEqual(len(OPENINGS), 30)
+        seen = set()
+        for name, offsets in OPENINGS.items():
+            for dx, dy in offsets:
+                self.assertLessEqual(max(abs(dx), abs(dy)), 2, name)
+            stones = [(offset, i % 2) for i, offset in enumerate(offsets)]
+            self.assertEqual(len(set(offsets)), len(offsets), name)
+            shape = min(variants(stones))
+            self.assertNotIn(shape, seen, name)
+            seen.add(shape)
+
     def test_center_opening(self):
         self.assertEqual(opening_moves("center", 9), [(5, 5)])
         self.assertEqual(opening_moves("center", 15), [(8, 8)])

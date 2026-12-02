@@ -13,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agents.alphabeta.evaluation import RUN_POINTS
 from agents.alphabeta.search import WIN_SCORE, AlphaBetaAgent, _SearchBudget, _SearchTimeout, _evaluate, _minimax
-from agents.alphabeta.tactics import iter_forcing_threes, iter_runs, search_moves, symmetric_representatives
+from agents.alphabeta.tactics import (
+    iter_forcing_threes, iter_runs, search_moves, symmetric_representatives, tactical_scan,
+)
 from engine.game import BLACK, WHITE, Gomoku
 from engine.moves import _winning_cells, nearby_moves, winning_moves
 from experiments.rollouts import count_losses
@@ -147,7 +149,11 @@ class AlphaBetaTests(unittest.TestCase):
         def only_move(position):
             return [continuation[position.move_count - game.move_count]]
 
-        with patch("agents.alphabeta.search.search_moves", side_effect=only_move):
+        with (
+            patch("agents.alphabeta.search.search_moves", side_effect=only_move),
+            # Without the tactics scan, only the stone that makes five ends the line.
+            patch("agents.alphabeta.search.tactical_scan", return_value=(None, None, set())),
+        ):
             # The final stone wins. One fewer turn leaves a threatening board
             # that receives a heuristic score instead of a terminal loss.
             budget = _SearchBudget(inf)
@@ -425,6 +431,135 @@ class AlphaBetaTests(unittest.TestCase):
                 center = size // 2 + 1
                 self.assertEqual(AlphaBetaAgent().choose_move(game), (center, center))
                 self.assertEqual(game.move_count, 0)
+
+
+NO_TACTICS = (None, None, set())
+
+
+def position(black_moves, white_moves, size=9):
+    """Play the two lists alternately; the longer list decides who moves next."""
+    game = Gomoku(size)
+    for index in range(len(black_moves) + len(white_moves)):
+        game.play(*(black_moves if index % 2 == 0 else white_moves)[index // 2])
+    assert not game.game_over
+    return game
+
+
+def full_width(game, depth, player, budget=None):
+    """Score with the search as it was before the tactics scan."""
+    with patch("agents.alphabeta.search.tactical_scan", return_value=NO_TACTICS):
+        return _minimax(game, depth, -inf, inf, player, budget or _SearchBudget(inf))
+
+
+def searched_children(game, depth=1):
+    """Return the root replies whose positions reach the static evaluation."""
+    seen = []
+
+    def record(leaf, player):
+        seen.append(leaf.last_move)
+        return 0
+
+    with patch("agents.alphabeta.search._evaluate", side_effect=record):
+        _minimax(game, depth, -inf, inf, game.current_player, _SearchBudget(inf))
+    return seen
+
+
+class SearchTacticsTests(unittest.TestCase):
+    CORNERS = [(1, 1), (9, 1), (1, 9), (9, 9)]
+
+    def test_scan_reads_boards_copied_inside_the_search(self):
+        game = position([(3, 5), (4, 5), (5, 5), (6, 5)], self.CORNERS)
+        child = game.copy()
+        self.assertTrue(child.board.flags.c_contiguous)
+        self.assertEqual(tactical_scan(child), (BLACK, None, set()))
+
+    def test_side_to_move_with_a_five_is_a_proven_win_without_expanding(self):
+        game = position([(3, 5), (4, 5), (5, 5), (6, 5)], [(2, 5), *self.CORNERS[:3]])
+        for depth in (1, 3):
+            with self.subTest(depth=depth):
+                budget = _SearchBudget(inf)
+                self.assertEqual(_minimax(game, depth, -inf, inf, BLACK, budget), WIN_SCORE)
+                self.assertEqual(_minimax(game, depth, -inf, inf, WHITE, budget), -WIN_SCORE)
+                self.assertEqual((budget.nodes, budget.cache_hits, len(budget.table)), (2, 0, 0))
+        self.assertEqual(full_width(game, 1, BLACK), WIN_SCORE)
+
+    def test_two_opponent_winning_cells_are_a_proven_loss_without_expanding(self):
+        # White's four has both ends open and Black has nothing to answer with.
+        game = position(self.CORNERS, [(3, 5), (4, 5), (5, 5), (6, 5)])
+        for depth in (1, 3):
+            with self.subTest(depth=depth):
+                budget = _SearchBudget(inf)
+                self.assertEqual(_minimax(game, depth, -inf, inf, BLACK, budget), -WIN_SCORE)
+                self.assertEqual(budget.nodes, 1)
+        self.assertGreater(full_width(game, 1, BLACK), -WIN_SCORE)
+        self.assertEqual(full_width(game, 2, BLACK), -WIN_SCORE)
+
+    def test_single_opponent_winning_cell_is_the_only_reply_searched(self):
+        game = position([(2, 5), *self.CORNERS[:3]], [(3, 5), (4, 5), (5, 5), (6, 5)])
+        self.assertEqual(tactical_scan(game), (None, (7, 5), set()))
+        self.assertEqual(searched_children(game), [(7, 5)])
+        budget = _SearchBudget(inf)
+        score = _minimax(game, 2, -inf, inf, BLACK, budget)
+        # Every other reply loses at once, so the full-width search agrees.
+        old_budget = _SearchBudget(inf)
+        self.assertEqual(score, full_width(game, 2, BLACK, old_budget))
+        self.assertLess(budget.nodes, old_budget.nodes)
+
+    def test_forcing_three_restricts_replies_to_its_blocks(self):
+        game = position(self.CORNERS[:3], [(4, 5), (5, 5), (6, 5)])
+        self.assertEqual(tactical_scan(game), (None, None, {(3, 5), (7, 5)}))
+        self.assertCountEqual(searched_children(game), [(3, 5), (7, 5)])
+
+        gapped = position(self.CORNERS[:3], [(3, 5), (4, 5), (6, 5)])
+        self.assertCountEqual(searched_children(gapped), [(2, 5), (5, 5), (7, 5)])
+
+    def test_open_four_threat_is_proven_three_plies_before_the_five(self):
+        game = position([(4, 5), (5, 5), (6, 5)], self.CORNERS[:3])
+        budget = _SearchBudget(inf)
+        self.assertEqual(_minimax(game, 1, -inf, inf, BLACK, budget), WIN_SCORE)
+        self.assertEqual(budget.nodes, 1)
+        # The scan runs at interior nodes only; a depth-0 leaf is scored statically.
+        self.assertLess(_minimax(game, 0, -inf, inf, BLACK, budget), WIN_SCORE)
+        self.assertLess(full_width(game, 2, BLACK), WIN_SCORE)
+        self.assertEqual(full_width(game, 3, BLACK), WIN_SCORE)
+
+    def test_forced_block_then_open_four_matches_full_width_search_five_plies_deep(self):
+        # (6, 5) makes a four that White must block at (7, 5), and also a
+        # vertical three that then becomes a four with both ends open.
+        game = position(
+            [(3, 5), (4, 5), (5, 5), (6, 3), (6, 4)],
+            [(2, 5), *self.CORNERS],
+        )
+        self.assertEqual(tactical_scan(game), NO_TACTICS)
+        budget = _SearchBudget(inf)
+        self.assertLess(_minimax(game, 2, -inf, inf, BLACK, budget), WIN_SCORE)
+        self.assertEqual(_minimax(game, 3, -inf, inf, BLACK, budget), WIN_SCORE)
+        self.assertLess(full_width(game, 4, BLACK), WIN_SCORE)
+        self.assertEqual(full_width(game, 5, BLACK), WIN_SCORE)
+
+    def test_cached_bounds_stay_valid_below_restricted_and_proven_nodes(self):
+        games = (
+            position(self.CORNERS[:3], [(4, 5), (5, 5), (6, 5)]),
+            position([(3, 5), (4, 5), (5, 5), (6, 3), (6, 4)], [(2, 5), *self.CORNERS]),
+        )
+        for index, game in enumerate(games):
+            for depth in (1, 2, 3):
+                expected = _minimax(game, depth, -inf, inf, WHITE, _SearchBudget(inf))
+                for alpha, beta in ((expected + 1, inf), (-inf, expected - 1), (expected - 1, expected + 1)):
+                    with self.subTest(game=index, depth=depth, alpha=alpha, beta=beta):
+                        budget = _SearchBudget(inf)
+                        _minimax(game, depth, alpha, beta, WHITE, budget)
+                        self.assertEqual(_minimax(game, depth, -inf, inf, WHITE, budget), expected)
+
+    def test_agent_reports_a_forced_win_found_through_the_scan(self):
+        game = position(
+            [(3, 5), (4, 5), (5, 5), (6, 3), (6, 4)],
+            [(2, 5), *self.CORNERS],
+        )
+        agent = AlphaBetaAgent(time_limit=5.0)
+        self.assertEqual(agent.choose_move(game), (6, 5))
+        self.assertEqual(agent.last_depth, 3)
+        self.assertGreater(agent.last_nodes, 0)
 
 
 if __name__ == "__main__":

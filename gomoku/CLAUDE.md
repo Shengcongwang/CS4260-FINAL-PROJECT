@@ -6,11 +6,11 @@ alpha-beta algorithm and the CSV columns are described in README.md.
 ## Layers
 
 ```
-  play.py        run_match.py        entry scripts, run from gomoku/
+  play.py        run_match.py        entry scripts, run from gomoku/ (also run_sweep.py)
     |    \       /        \
-    |    agents/        experiments/  agents: interface, baselines, registry, alphabeta/
-    |    |     \              |       experiments: openings, match runner, rollouts
-    |    |   utils/           |       utils: Clock (standard library only; nothing imports it)
+    |    agents/        experiments/  agents: interface, baselines, registry, alphabeta/, mcts
+    |    |     \              |       experiments: openings, match runner, sweep, rollouts
+    |    |   utils/           |       utils: Clock (standard library only; used by agents/mcts.py)
     |    v                    |
     +-> engine/ <-------------+       engine: Gomoku rules, move generation (NumPy only)
 ```
@@ -18,6 +18,8 @@ alpha-beta algorithm and the CSV columns are described in README.md.
 Dependency rule: `engine/` imports nothing from `agents/`, `experiments/` or `utils/`.
 `agents/` imports `engine/` (and may use `utils/`), never `experiments/`. `experiments/`
 imports `engine/` only; agents are passed in as objects. The entry scripts wire it together.
+`analysis/` reads the results CSVs and imports nothing from `agents/` or `experiments/`;
+only `analysis/plots.py` needs matplotlib.
 
 Imports are absolute from the `gomoku/` root (`from engine.game import Gomoku`). Nothing is
 installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
@@ -31,15 +33,23 @@ installed as a package, so scripts and tests need `gomoku/` on `sys.path`. Every
 | `engine/moves.py` | `Move` alias, `nearby_moves` (empty cells within two squares of a stone, center first), `winning_moves` (including gap completions) |
 | `agents/base.py` | `Agent` base class, `candidate_moves` |
 | `agents/baselines.py` | `RandomAgent`, `GreedyAgent` |
-| `agents/registry.py` | `AlphaBeta` wrapper, `AGENTS` name -> class dict, `make_agent(name)` |
+| `agents/registry.py` | `AlphaBeta` and `MCTS` wrappers, `TIME_MARGIN`, `AGENTS` name -> class dict, `make_agent(name)` |
 | `agents/alphabeta/search.py` | `AlphaBetaAgent`, `_minimax`, `MOVE_TIME_SECONDS`, `WIN_SCORE`, per-turn transposition table |
+| `agents/mcts.py` | `MCTSAgent` (UCT, progressive widening, `ROLLOUT_PLIES` tactical rollouts scored by `evaluate`, one-move proofs) |
 | `agents/alphabeta/evaluation.py` | `evaluate`, `RUN_POINTS` (bit-mask scoring of contiguous runs) |
-| `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes` |
-| `experiments/openings.py` | `OPENINGS` (offsets from the center), `opening_moves` |
+| `agents/alphabeta/tactics.py` | `search_moves` ordering, `symmetric_representatives`, `iter_runs`, `iter_forcing_threes`, `precheck_move` (root), `tactical_scan` (fast bit scan shared by `_minimax` and the MCTS rollouts) |
+| `experiments/openings.py` | `OPENINGS` (30 openings as offsets from the center, no two equal under rotation or mirror), `opening_moves` |
 | `experiments/match.py` | `play_game`, `play_series` (optional `move_log`), `score`, `save_csv`, `FIELDS`, `MOVE_FIELDS`, `SLACK` |
 | `experiments/rollouts.py` | `count_losses` (sampled tactical continuations) |
 | `utils/timing.py` | `Clock` per-move timer |
+| `experiments/sweep.py` | `run_sweep` (every pair of agents at every size and time limit; writes `games.csv`, `metadata.json`, optional `moves.csv`) |
+| `analysis/load.py` | `load_games` (reads `games.csv`, converts numbers and stats JSON) |
+| `analysis/metrics.py` | `summarize`, `wilson_interval`, `first_player_score`, `stat_names`, `format_table`, `save_summary` |
+| `analysis/plots.py` | `plot_scores`, `plot_stat` (matplotlib, one line per board size) |
 | `play.py`, `run_match.py` | Terminal game; batch matches with optional CSV output |
+| `run_sweep.py`, `analyze.py` | Full experiment grid into a results folder; table and plots from that folder |
+| `run_v2.sh`, `run_v2_more.sh`, `merge_results.py` | Final experiment in 60-game passes (one folder each, finished passes skipped); merge pass folders into one |
+| `results/final_v2/all/` | Merged games, per-move log, summary and plots used in the report |
 
 ## Conventions
 
@@ -86,13 +96,18 @@ python3 -m unittest discover -s tests       # all tests
 python3 play.py [--agent white|black [--time-ms MS]]
 python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--out F.csv]
                         [--moves-out M.csv] [--quiet]
+python3 run_sweep.py --out results/NAME [--agents A B ...] [--sizes 9 15] [--times 0.05 0.2 0.5]
+                     [--games N] [--seed N] [--moves] [--quiet]
+python3 analyze.py results/NAME [--no-plots]
+./run_v2.sh 9|11|15                          # final experiment for one board, resumable
+python3 merge_results.py results/final_v2 --out results/final_v2/all
 ```
 
 ## Gotchas
 
 - `AlphaBetaAgent.choose_move(game)` uses the constructor's optional `time_limit`
   in seconds, or the module's `MOVE_TIME_SECONDS` when omitted. The
-  registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * 0.9`);
+  registry wrapper sets it on the module (`search.MOVE_TIME_SECONDS = time_limit * TIME_MARGIN`, 0.9; the `MCTS` wrapper applies the same margin);
   a `from ... import` copy would not reach the search. With `time_limit=None` it is left
   unchanged, so it keeps the last value set in the process (5.0 only in a fresh one).
   `play.py` converts the chosen milliseconds to seconds and passes them to the constructor.
@@ -103,8 +118,18 @@ python3 run_match.py A B [--size 9|11|15] [--games N] [--time S] [--seed N] [--o
   kept separate; merging them could change baseline results.
 - `agents/alphabeta/tactics.py` imports private helpers (`_move_layout`,
   `_nearby_indexes`, `_five_cell_windows`) from `engine/moves.py`.
-- `experiments/rollouts.py` is used only by `tests/test_alphabeta.py`; `utils/timing.Clock`
-  is not used by any built-in agent. `results/` is not in `.gitignore`.
+- `tactical_scan(position)` returns `(winner, forced_move, blocks)`. `_minimax` calls it at
+  every interior node (not at depth-0 leaves, which measured no stronger): a winner returns `+/-WIN_SCORE` without expanding,
+  a forced move or block set replaces the move list. `agents/mcts.py` imports it as
+  `_rollout_tactics`; alpha-beta must never import from `agents/mcts.py`. The scan reads
+  `board.data`, so the board must stay a C-contiguous `int8` array with a true `move_count`.
+- `experiments/rollouts.py` is used only by `tests/test_alphabeta.py`. `results/` is not in
+  `.gitignore`; the final results are committed on purpose.
+- `run_sweep` saves only when a setting finishes, so long settings are split into 60-game
+  passes with different seeds. `merge_results.py` refuses to overwrite an existing
+  `<out>/games.csv`; delete the old merged folder first.
+- MCTS's `simulations` stat counts instant visits to proven nodes, so its average is
+  inflated in lost positions; compare medians.
 - Keep `tests/` flat. Under `discover -s tests`, a `tests/agents/` package would be
   imported as the top-level name `agents` and collide with the real package.
 - Patch names where they are looked up, e.g. `patch("agents.alphabeta.search.perf_counter")`.

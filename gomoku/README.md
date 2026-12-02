@@ -47,14 +47,16 @@ restriction applies to the agent's search candidates.
 
 - `play.py`: interactive board-size selection and human or agent turns.
 - `run_match.py`: command-line script for running a series of games.
+- `run_sweep.py`, `experiments/sweep.py`: run every matchup over a grid of board sizes and time limits.
+- `analyze.py`, `analysis/`: results table, confidence intervals and plots from the results CSVs.
 - `engine/game.py`: NumPy board, move validation, turn tracking, win/draw checks, and rendering.
 - `engine/moves.py`: candidate moves near existing stones and immediate-win detection, including gaps.
 - `agents/base.py`: the interface every agent follows, plus `candidate_moves`.
 - `agents/baselines.py`: the random and greedy baselines.
-- `agents/registry.py`: the alpha-beta wrapper and the `AGENTS` dict used by `run_match.py`.
+- `agents/registry.py`: the alpha-beta and MCTS wrappers and the `AGENTS` dict used by `run_match.py`.
 - `agents/alphabeta/search.py`: iterative deepening with alpha-beta pruning and a configurable move budget.
 - `agents/alphabeta/evaluation.py`: packed-bit scoring of contiguous stone runs.
-- `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, and detection of contiguous threats.
+- `agents/alphabeta/tactics.py`: search move ordering, symmetry pruning, detection of contiguous threats, and the fast tactics scan shared by alpha-beta and MCTS.
 - `experiments/openings.py`: fixed opening positions used in the experiments.
 - `experiments/match.py`: plays games between two agents, enforces the time limit, writes results to CSV.
 - `experiments/rollouts.py`: standalone helper for experiments with sampled continuations.
@@ -86,6 +88,15 @@ including diagonals. Immediate wins and blocks go first, followed by moves
 near promising lines. Alpha-beta pruning can skip replies that cannot change
 the result. On timeout the agent uses the best move from the last completed
 depth, or its first ranked move if no depth completed.
+
+Every position inside the search, except those at the current depth limit, gets the same checks from a fast bit scan
+(`tactical_scan`, also used by the MCTS rollouts). If the side to move can make
+five, or can make a four with both ends open while the opponent has no winning
+cell, or if the opponent has two winning cells, the position is scored as a win
+or loss without searching further. If the opponent has exactly one winning cell,
+only that block is searched. If the opponent has a three as in step 4, only its
+blocking squares are searched. The first three are proofs; the last is the same
+rule of thumb as step 4 and can miss a counterattack with fours.
 
 In ordinary search, if rotating or reflecting the entire board leaves it
 identical, the agent searches one representative per group of equivalent first
@@ -171,6 +182,28 @@ by more than 0.05 s loses the game (`reason = timeout`), and so does an
 illegal move. Moves that go over by less than that are counted in the
 `*_overtime` columns. Without `--time` there is no limit.
 
+### Running the full experiment
+
+`run_sweep.py` plays every pair of agents at every board size and time limit
+and puts everything in one folder. `analyze.py` turns that folder into the
+results table and the figures.
+
+```
+python run_sweep.py --agents alphabeta greedy random --sizes 9 15 --times 0.05 0.2 0.5 --games 60 --out results/sweep1
+python analyze.py results/sweep1
+```
+
+- `--games 60` is one pass over the 30 openings with both colors, per pair per setting.
+- The folder gets `games.csv`, `metadata.json` (the grid, code version and machine)
+  and `moves.csv` if `--moves` is given. It has to be a new folder each run.
+- Games run one at a time on purpose. Running them in parallel would make the
+  agents share the CPU and the time limits would no longer mean the same thing.
+- `analyze.py` prints one line per (board, time limit, agent, opponent) with wins,
+  draws, losses, the score and its 95% confidence interval (Wilson interval, a
+  draw counts as half a win), forfeits and the agent's average search stats. It
+  saves the same table as `summary.csv`, one `score_A_vs_B.png` per pair and one
+  plot per search stat. The plots need matplotlib.
+
 ### Adding an agent
 
 Subclass `Agent` from `agents/base.py` and add it to the `AGENTS` dict in
@@ -210,6 +243,23 @@ class MyAgent(Agent):
 `alphabeta` is the agent in `agents/alphabeta/search.py` wrapped in this interface. The
 wrapper sets its move budget to 90% of the time limit (5 s if there is no
 limit) and reports its search depth, nodes and cache hits.
+`mcts` is the agent in `agents/mcts.py`, wrapped the same way so that both
+search agents think for the same 90% of the time limit (`TIME_MARGIN` in
+`agents/registry.py`).
+
+`run_v2.sh 9`, `run_v2.sh 11` and `run_v2.sh 15` run the experiment used in the report
+(alpha-beta vs MCTS at 0.2 s, 1 s, 2 s and 5 s per move, 240 games per cell, plus the
+baselines at 0.2 s) into `results/final_v2/`, one folder per 60-game pass. `run_v2_more.sh`
+adds extra rounds. Merge the passes and build the table and plots with:
+
+```
+python merge_results.py results/final_v2 --out results/final_v2/all
+python analyze.py results/final_v2/all
+```
+
+The merged games, per-move log, summary table and plots are committed in
+`results/final_v2/all/`. `run_final.sh` and `run_extra.sh` are the same experiment as it
+was run on the earlier agents (before alpha-beta used the tactics scan inside its search).
 
 ## Tests
 

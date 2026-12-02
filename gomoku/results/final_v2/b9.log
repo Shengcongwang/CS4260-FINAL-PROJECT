@@ -1,0 +1,69 @@
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 5.0s  alphabeta 48.0 - 12.0 mcts   (118.1 min so far)
+saved 60 games to results/final_v2/b9_t5a/games.csv
+next: python analyze.py results/final_v2/b9_t5a
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 1.0s  alphabeta 47.5 - 12.5 mcts   (26.1 min so far)
+saved 60 games to results/final_v2/b9_t1a/games.csv
+next: python analyze.py results/final_v2/b9_t1a
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 2.0s  alphabeta 48.5 - 11.5 mcts   (44.7 min so far)
+saved 60 games to results/final_v2/b9_t2a/games.csv
+next: python analyze.py results/final_v2/b9_t2a
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 0.2s  alphabeta 44.5 - 15.5 mcts   (6.2 min so far)
+saved 60 games to results/final_v2/b9_t0.2a/games.csv
+next: python analyze.py results/final_v2/b9_t0.2a
+6 matchups x 1 sizes x 1 time limits x 60 games = 360 games
+[1/6] 9x9 0.2s  alphabeta 44.5 - 15.5 mcts   (5.6 min so far)
+[2/6] 9x9 0.2s  alphabeta 60.0 - 0.0 greedy   (6.0 min so far)
+[3/6] 9x9 0.2s  alphabeta 60.0 - 0.0 random   (6.4 min so far)
+[4/6] 9x9 0.2s  mcts 60.0 - 0.0 greedy   (7.2 min so far)
+[5/6] 9x9 0.2s  mcts 60.0 - 0.0 random   (7.9 min so far)
+[6/6] 9x9 0.2s  greedy 60.0 - 0.0 random   (7.9 min so far)
+saved 360 games to results/final_v2/b9_baselines/games.csv
+next: python analyze.py results/final_v2/b9_baselines
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 0.2s  alphabeta 38.5 - 21.5 mcts   (6.2 min so far)
+saved 60 games to results/final_v2/b9_t0.2b/games.csv
+next: python analyze.py results/final_v2/b9_t0.2b
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 0.2s  alphabeta 42.5 - 17.5 mcts   (5.8 min so far)
+saved 60 games to results/final_v2/b9_t0.2c/games.csv
+next: python analyze.py results/final_v2/b9_t0.2c
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 1.0s  alphabeta 50.0 - 10.0 mcts   (25.2 min so far)
+saved 60 games to results/final_v2/b9_t1b/games.csv
+next: python analyze.py results/final_v2/b9_t1b
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 2.0s  alphabeta 44.5 - 15.5 mcts   (45.2 min so far)
+saved 60 games to results/final_v2/b9_t2b/games.csv
+next: python analyze.py results/final_v2/b9_t2b
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 5.0s  alphabeta 46.5 - 13.5 mcts   (131.2 min so far)
+saved 60 games to results/final_v2/b9_t5b/games.csv
+next: python analyze.py results/final_v2/b9_t5b
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 1.0s  alphabeta 46.5 - 13.5 mcts   (31.1 min so far)
+saved 60 games to results/final_v2/b9_t1c/games.csv
+next: python analyze.py results/final_v2/b9_t1c
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 2.0s  alphabeta 50.0 - 10.0 mcts   (45.5 min so far)
+saved 60 games to results/final_v2/b9_t2c/games.csv
+next: python analyze.py results/final_v2/b9_t2c
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 5.0s  alphabeta 47.0 - 13.0 mcts   (134.4 min so far)
+saved 60 games to results/final_v2/b9_t5c/games.csv
+next: python analyze.py results/final_v2/b9_t5c
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 1.0s  alphabeta 46.0 - 14.0 mcts   (24.9 min so far)
+saved 60 games to results/final_v2/b9_t1d/games.csv
+next: python analyze.py results/final_v2/b9_t1d
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 2.0s  alphabeta 47.0 - 13.0 mcts   (46.7 min so far)
+saved 60 games to results/final_v2/b9_t2d/games.csv
+next: python analyze.py results/final_v2/b9_t2d
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 9x9 5.0s  alphabeta 45.5 - 14.5 mcts   (122.1 min so far)
+saved 60 games to results/final_v2/b9_t5d/games.csv
+next: python analyze.py results/final_v2/b9_t5d
