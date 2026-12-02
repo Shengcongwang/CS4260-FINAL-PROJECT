@@ -1,0 +1,65 @@
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 5.0s  alphabeta 55.0 - 5.0 mcts   (77.5 min so far)
+saved 60 games to results/final_v2/b15_t5x1/games.csv
+next: python analyze.py results/final_v2/b15_t5x1
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 2.0s  alphabeta 51.0 - 9.0 mcts   (31.4 min so far)
+saved 60 games to results/final_v2/b15_t2x1/games.csv
+next: python analyze.py results/final_v2/b15_t2x1
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 1.0s  alphabeta 54.0 - 6.0 mcts   (16.9 min so far)
+saved 60 games to results/final_v2/b15_t1x1/games.csv
+next: python analyze.py results/final_v2/b15_t1x1
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 0.2s  alphabeta 47.0 - 13.0 mcts   (3.5 min so far)
+saved 60 games to results/final_v2/b15_t0.2x1/games.csv
+next: python analyze.py results/final_v2/b15_t0.2x1
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 5.0s  alphabeta 55.0 - 5.0 mcts   (85.8 min so far)
+saved 60 games to results/final_v2/b15_t5x2/games.csv
+next: python analyze.py results/final_v2/b15_t5x2
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 2.0s  alphabeta 52.0 - 8.0 mcts   (32.2 min so far)
+saved 60 games to results/final_v2/b15_t2x2/games.csv
+next: python analyze.py results/final_v2/b15_t2x2
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 1.0s  alphabeta 56.0 - 4.0 mcts   (15.7 min so far)
+saved 60 games to results/final_v2/b15_t1x2/games.csv
+next: python analyze.py results/final_v2/b15_t1x2
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 0.2s  alphabeta 43.0 - 17.0 mcts   (3.8 min so far)
+saved 60 games to results/final_v2/b15_t0.2x2/games.csv
+next: python analyze.py results/final_v2/b15_t0.2x2
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 5.0s  alphabeta 53.0 - 7.0 mcts   (79.0 min so far)
+saved 60 games to results/final_v2/b15_t5x3/games.csv
+next: python analyze.py results/final_v2/b15_t5x3
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 2.0s  alphabeta 54.0 - 6.0 mcts   (28.7 min so far)
+saved 60 games to results/final_v2/b15_t2x3/games.csv
+next: python analyze.py results/final_v2/b15_t2x3
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 1.0s  alphabeta 53.0 - 7.0 mcts   (17.5 min so far)
+saved 60 games to results/final_v2/b15_t1x3/games.csv
+next: python analyze.py results/final_v2/b15_t1x3
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 0.2s  alphabeta 46.0 - 14.0 mcts   (3.7 min so far)
+saved 60 games to results/final_v2/b15_t0.2x3/games.csv
+next: python analyze.py results/final_v2/b15_t0.2x3
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 5.0s  alphabeta 52.0 - 8.0 mcts   (82.4 min so far)
+saved 60 games to results/final_v2/b15_t5x4/games.csv
+next: python analyze.py results/final_v2/b15_t5x4
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 2.0s  alphabeta 55.0 - 5.0 mcts   (29.8 min so far)
+saved 60 games to results/final_v2/b15_t2x4/games.csv
+next: python analyze.py results/final_v2/b15_t2x4
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 1.0s  alphabeta 58.0 - 2.0 mcts   (14.9 min so far)
+saved 60 games to results/final_v2/b15_t1x4/games.csv
+next: python analyze.py results/final_v2/b15_t1x4
+1 matchups x 1 sizes x 1 time limits x 60 games = 60 games
+[1/1] 15x15 0.2s  alphabeta 45.0 - 15.0 mcts   (3.6 min so far)
+saved 60 games to results/final_v2/b15_t0.2x4/games.csv
+next: python analyze.py results/final_v2/b15_t0.2x4
+extra rounds done at Wed Dec  2 09:33:26 CST 2026

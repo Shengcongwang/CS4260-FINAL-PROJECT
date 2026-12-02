@@ -1,0 +1,22 @@
+{
+  "started": "2026-12-01T19:07:02",
+  "agents": [
+    "alphabeta",
+    "mcts"
+  ],
+  "sizes": [
+    15
+  ],
+  "time_limits": [
+    5.0
+  ],
+  "games_per_setting": 60,
+  "seed": 15700000,
+  "commit": "6a6e3d3",
+  "python": "3.11.7",
+  "machine": "macOS-27.0-arm64-arm-64bit",
+  "processor": "arm",
+  "finished": "2026-12-01T20:25:27",
+  "minutes": 78.4,
+  "total_games": 60
+}

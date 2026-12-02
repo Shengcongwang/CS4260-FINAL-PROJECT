@@ -247,8 +247,19 @@ limit) and reports its search depth, nodes and cache hits.
 search agents think for the same 90% of the time limit (`TIME_MARGIN` in
 `agents/registry.py`).
 
-`run_final.sh 9`, `run_final.sh 11` and `run_final.sh 15` run the experiment used in the report
-(0.2 s, 1 s, 2 s and 5 s per move, plus the baselines) into `results/final/`.
+`run_v2.sh 9`, `run_v2.sh 11` and `run_v2.sh 15` run the experiment used in the report
+(alpha-beta vs MCTS at 0.2 s, 1 s, 2 s and 5 s per move, 240 games per cell, plus the
+baselines at 0.2 s) into `results/final_v2/`, one folder per 60-game pass. `run_v2_more.sh`
+adds extra rounds. Merge the passes and build the table and plots with:
+
+```
+python merge_results.py results/final_v2 --out results/final_v2/all
+python analyze.py results/final_v2/all
+```
+
+The merged games, per-move log, summary table and plots are committed in
+`results/final_v2/all/`. `run_final.sh` and `run_extra.sh` are the same experiment as it
+was run on the earlier agents (before alpha-beta used the tactics scan inside its search).
 
 ## Tests
 
