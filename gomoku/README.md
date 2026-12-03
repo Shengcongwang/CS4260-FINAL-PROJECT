@@ -247,19 +247,37 @@ limit) and reports its search depth, nodes and cache hits.
 search agents think for the same 90% of the time limit (`TIME_MARGIN` in
 `agents/registry.py`).
 
-`run_v2.sh 9`, `run_v2.sh 11` and `run_v2.sh 15` run the experiment used in the report
-(alpha-beta vs MCTS at 0.2 s, 1 s, 2 s and 5 s per move, 240 games per cell, plus the
-baselines at 0.2 s) into `results/final_v2/`, one folder per 60-game pass. `run_v2_more.sh`
-adds extra rounds. Merge the passes and build the table and plots with:
+### The experiment in the report
 
-```
-python merge_results.py results/final_v2 --out results/final_v2/all
-python analyze.py results/final_v2/all
-```
+The report's results are the committed files in `results/final_v2/all/`. Table 1 is the
+`alphabeta mcts` rows of `analyze.py`'s table and Figure 1 is `score_alphabeta_vs_mcts.png`.
+`analyze.py` overwrites `summary.csv` and the plots, so rebuild them on a copy:
 
-The merged games, per-move log, summary table and plots are committed in
-`results/final_v2/all/`. `run_final.sh` and `run_extra.sh` are the same experiment as it
-was run on the earlier agents (before alpha-beta used the tactics scan inside its search).
+    cp -r results/final_v2/all results/final_v2_check
+    python3 analyze.py results/final_v2_check
+
+The games were played from `gomoku/` on one Apple Silicon Mac (macOS, Python 3.11.7), with
+the three boards running as three processes at the same time:
+
+1. `./run_v2.sh 9`, `./run_v2.sh 11` and `./run_v2.sh 15`: 16 passes of 60 games per board,
+   alpha-beta vs MCTS at 0.2, 1, 2 and 5 s (240 games each) and all four agents at 0.2 s
+   (`b<size>_baselines`).
+2. `./run_v2_more.sh <size> <round_minutes>` for each board: extra rounds of one pass per time
+   limit, until the deadline written in the script (2026-12-02 10:45). This added 1 round on
+   9x9, 3 on 11x11 and 4 on 15x15, so the final settings have 300, 420 and 480 games.
+3. `python3 merge_results.py results/final_v2 --out results/final_v2/all`
+4. `python3 analyze.py results/final_v2/all`
+
+The whole run took about 22 hours. To play the games again, move `results/final_v2` aside
+first (`run_v2.sh` skips passes that already exist and `merge_results.py` will not overwrite
+`all/games.csv`), and change the deadline in `run_v2_more.sh`, which also needs the macOS
+`date` command. Each pass's exact command, seed included, can be rebuilt from its
+`metadata.json`. The seeds are fixed, but both agents search for a fixed time per move, so a
+rerun gives similar scores, not the same games.
+
+`run_final.sh` and `run_extra.sh` ran the same experiment on the earlier agents, before
+alpha-beta used the tactics scan inside its search. Their results (`results/final/`) are not
+in the repository.
 
 ## Tests
 
